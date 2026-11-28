@@ -29,7 +29,9 @@ from gme.xml_store import MEDIA_DIRS, backup_xml, load_xml, require_gamelist, sa
 
 bp = Blueprint("mediacheck", __name__)
 
-MEDIA_FOLDERS = sorted(set(MEDIA_DIRS.values()))        # images, manuals, music, videos
+# images, manuals, music, videos, and the folders of EmulationStation's own
+# scraper in RetroBat / older Batocera (./downloaded_images/<rom>-mix.png…)
+MEDIA_FOLDERS = sorted(set(MEDIA_DIRS.values()) | {"downloaded_images", "downloaded_videos"})
 # Tags that hold media in EmulationStation forks (RetroBat, Batocera, ES-DE…)
 MEDIA_TAGS = set(MEDIA_DIRS) | {"titleshot", "wheel", "boxfront", "screenshot", "magazine", "music"}
 NOT_FILES = {"path", "name", "desc", "rating", "releasedate", "developer", "publisher", "genre",
@@ -68,10 +70,9 @@ def _folders():
     return [(f, os.path.join(xml_store.BASE_DIR, f)) for f in MEDIA_FOLDERS]
 
 
-def _esde_rom_stems():
+def esde_rom_stems(layout):
     """ES-DE shows every ROM of the folder, listed in the gamelist or not: the
     media of a ROM the gamelist does not list are not orphans."""
-    layout = xml_store.PROFILE
     stems = set()
     top = layout.rom_dir
     for dirpath, dirnames, filenames in os.walk(top):
@@ -82,6 +83,41 @@ def _esde_rom_stems():
         for name in filenames:
             stems.add(os.path.normcase(rel_dir + os.path.splitext(name)[0]))
     return stems
+
+
+def find_orphans(folders, used, rom_stems=None, tick=None, rel=None):
+    """Media files of ``folders`` ([(name, absolute path)]) that no key of ``used``
+    points to: ``(files seen, [{"path", "folder", "size"}], bytes)``.
+
+    ``rom_stems`` (ES-DE): a file named after a ROM of the folder is not an
+    orphan. Hidden files and folders (``.gme-trash``…) are skipped; extensions
+    are compared without case. Shared with the multi-system overview."""
+    tick = tick or (lambda *a: None)
+    rel = rel or _rel
+    files, orphans, orphan_bytes = 0, [], 0
+    for n, (folder, top) in enumerate(folders):
+        tick(n, len(folders), folder, "folders")
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+            tick(n, len(folders), os.path.relpath(dirpath, os.path.dirname(top)), "folders")
+            for name in sorted(filenames, key=str.lower):
+                if name.startswith(".") or os.path.splitext(name)[1].lower() not in MEDIA_EXTS:
+                    continue
+                files += 1
+                full = os.path.join(dirpath, name)
+                if _key(full) in used:
+                    continue
+                if rom_stems is not None:
+                    stem = os.path.splitext(os.path.relpath(full, top))[0].replace(os.sep, "/")
+                    if os.path.normcase(stem) in rom_stems:
+                        continue
+                try:
+                    size = os.path.getsize(full)
+                except OSError:
+                    size = 0
+                orphan_bytes += size
+                orphans.append({"path": rel(full), "folder": folder, "size": size})
+    return files, orphans, orphan_bytes
 
 
 def scan(tree=None, progress=None):
@@ -109,31 +145,8 @@ def scan(tree=None, progress=None):
                     "value": (child.text or "").strip(),
                 })
 
-    files, orphans, orphan_bytes = 0, [], 0
-    rom_stems = _esde_rom_stems() if xml_store.PROFILE is not None else None
-    folders = _folders()
-    for n, (folder, top) in enumerate(folders):
-        tick(n, len(folders), folder, "folders")
-        for dirpath, dirnames, filenames in os.walk(top):
-            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
-            tick(n, len(folders), os.path.relpath(dirpath, os.path.dirname(top)), "folders")
-            for name in sorted(filenames, key=str.lower):
-                if name.startswith(".") or os.path.splitext(name)[1].lower() not in MEDIA_EXTS:
-                    continue
-                files += 1
-                full = os.path.join(dirpath, name)
-                if _key(full) in used:
-                    continue
-                if rom_stems is not None:
-                    stem = os.path.splitext(os.path.relpath(full, top))[0].replace(os.sep, "/")
-                    if os.path.normcase(stem) in rom_stems:
-                        continue
-                try:
-                    size = os.path.getsize(full)
-                except OSError:
-                    size = 0
-                orphan_bytes += size
-                orphans.append({"path": _rel(full), "folder": folder, "size": size})
+    rom_stems = esde_rom_stems(xml_store.PROFILE) if xml_store.PROFILE is not None else None
+    files, orphans, orphan_bytes = find_orphans(_folders(), used, rom_stems, tick)
     return {
         "base_dir": xml_store.BASE_DIR,
         "games": len(games),
