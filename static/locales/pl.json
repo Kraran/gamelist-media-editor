@@ -1346,7 +1346,7 @@
     "do_remove": "Usuń z gamelisty ({n})",
     "do_orphans_quarantine": "Do kwarantanny ({n})",
     "do_orphans_trash": "Do Kosza ({n})",
-    "do_orphans_delete": "Usuń ({n})",
+    "do_orphans_delete": "Usuń trwale ({n})",
     "do_scrape": "Pobierz dane ({n})",
     "do_bulk": "Edycja masowa",
     "do_select": "Zaznacz na liście",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "Pozostawione w kwarantannie: {n} (istnieje plik o tej samej nazwie)",
     "purged": "Trwale usunięte pliki: {n}",
     "ov_title": "Kontrola stanu: {system}",
-    "col_orphans_title": "Pliki w folderach mediów, których nie używa żadna gra"
+    "col_orphans_title": "Pliki w folderach mediów, których nie używa żadna gra",
+    "confirm_orphans_delete_warn": "Tej operacji nie można cofnąć: {n} plik(ów) ({size}) zostanie trwale usuniętych. Nie odzyskasz ich w GME.",
+    "return_btn": "Powrót do kontroli stanu",
+    "cached_at": "Przeanalizowano o {time}",
+    "maybe_stale": "Gamelista mogła się zmienić od tej analizy. Poprawki będą wymagały ponownej analizy."
   }
 }

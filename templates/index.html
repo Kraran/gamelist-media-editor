@@ -353,6 +353,9 @@
         </div>
       </div>
     </section>
+    <button type="button" class="btn btn-accent health-return" id="health-return" hidden>
+      {{ icon("activity-heartbeat") }}<span data-i18n="health.return_btn">Retour au contrôle de santé</span>
+    </button>
   </div>
 
   <footer class="status-bar">
@@ -441,6 +444,7 @@
         <button type="button" class="btn btn-icon" id="health-close" title="Fermer" data-i18n-title="tools.close">{{ icon("x") }}</button>
       </div>
       <p class="tools-intro check-intro" id="health-intro"></p>
+      <p class="health-stale" id="health-stale" hidden></p>
       <div class="check-stats health-stats" id="health-stats"></div>
       <div class="health-filters" id="health-filters"></div>
       <div class="check-body" id="health-body"></div>

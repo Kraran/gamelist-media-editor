@@ -7,6 +7,8 @@ POST /api/health/apply           {"job": id, "relink": [{"path", "tag"}],
                                   "unlink": [{"path", "tag"}], "remove": [rom paths],
                                   "orphans": [media paths], "orphan_mode":
                                   "quarantine" | "trash" | "delete", "backup": true}
+POST /api/health/recheck         {"path", "job"} → that game re-evaluated,
+                                 and whether the reviewed scan is still current
 GET  /api/health/quarantine      batches of media set aside → {"batches": [...]}
 POST /api/health/quarantine/restore  {"id": batch id} → files put back
 POST /api/health/quarantine/purge    {"id": batch id} → files deleted for good
@@ -202,42 +204,16 @@ def scan(tree=None, progress=None):
     for i, game in enumerate(games):
         if i % 50 == 0:
             tick(i, len(games), game.findtext("path", "") or "", "games")
-        path = game.findtext("path", "") or ""
-        text = {}
-        for child in reversed(game):            # first occurrence of a tag wins
-            if isinstance(child.tag, str):
-                text[child.tag] = (child.text or "").strip()
-        missing_media = []
-        for field in fields:
-            value = text.get(field, "")
-            bad = broken_at.get(i, {}).get(field)
-            if value and not bad:
-                counts[field]["present"] += 1
-                full = mediacheck._full(value)
-                if not esde_mode and full and "://" not in value and _outside(value, full, xml_store.BASE_DIR):
-                    outside.append({"index": i, "path": path, "name": _name(game), "tag": field, "value": value})
-                continue
-            found = None if esde_mode else relink_candidate(game, field, listing, used)
-            if found:
-                used.add(mediacheck._key(found[1]))  # one file, one game
-                counts[field]["relink"] += 1
-                relink.append({"index": i, "path": path, "name": _name(game), "tag": field,
-                               "value": found[0], "old": bad["value"] if bad else ""})
-                continue
-            if bad:
-                counts[field]["broken"] += 1
-                broken.append(dict(bad, name=bad["name"] or _name(game)))
-                continue
-            counts[field]["missing"] += 1
-            missing_media.append(field)
-        # A ROM path that works but leaves the system folder
-        rom_full = romcheck._entry_full(path.strip())
-        if rom_full and os.path.exists(rom_full) and _outside(path.strip(), rom_full, xml_store.rom_dir()):
-            outside.append({"index": i, "path": path, "name": _name(game), "tag": "path", "value": path})
-        missing_meta = [f for f in META_FIELDS if not text.get(f)]
-        if missing_media or missing_meta:
-            entries.append({"index": i, "path": path, "name": _name(game),
-                            "missing_media": missing_media, "missing_meta": missing_meta})
+        one = evaluate_game(i, game, fields, esde_mode, listing, used, broken_at.get(i, {}))
+        for field, delta in one["counts"].items():
+            for k, n in delta.items():
+                counts[field][k] += n
+        relink.extend(one["relink"])
+        broken.extend(one["broken"])
+        outside.extend(one["outside"])
+        if one["missing_media"] or one["missing_meta"]:
+            entries.append({"index": i, "path": one["path"], "name": one["name"],
+                            "missing_media": one["missing_media"], "missing_meta": one["missing_meta"]})
     # Tags of Batocera that are not GME fields (<boxfront>…) and point nowhere
     for b in media["broken"]:
         if b["tag"] not in counts:
@@ -270,6 +246,110 @@ def scan(tree=None, progress=None):
 
 
 # --- quarantine -------------------------------------------------------------------
+
+
+def evaluate_game(i, game, fields, esde_mode, listing, used, broken_for_game=None):
+    """One game's rows for the report. Relink candidates are added to ``used``.
+
+    ``broken_for_game`` maps a media tag to the mediacheck row (full scan). When
+    omitted, a missing file is detected here (recheck of a single game).
+    """
+    path = game.findtext("path", "") or ""
+    name = _name(game)
+    text = {}
+    for child in reversed(game):            # first occurrence of a tag wins
+        if isinstance(child.tag, str):
+            text[child.tag] = (child.text or "").strip()
+    missing_media, relink, broken, outside = [], [], [], []
+    counts = {f: {"present": 0, "broken": 0, "missing": 0, "relink": 0} for f in fields}
+    broken_for_game = broken_for_game or {}
+    for field in fields:
+        value = text.get(field, "")
+        bad = broken_for_game.get(field)
+        if bad is None and value and field not in broken_for_game:
+            full = mediacheck._full(value)
+            if full and not os.path.exists(full):
+                bad = {"index": i, "path": path, "name": name, "tag": field, "value": value}
+        if value and not bad:
+            counts[field]["present"] += 1
+            full = mediacheck._full(value)
+            if not esde_mode and full and "://" not in value and _outside(value, full, xml_store.BASE_DIR):
+                outside.append({"index": i, "path": path, "name": name, "tag": field, "value": value})
+            continue
+        found = None if esde_mode else relink_candidate(game, field, listing, used)
+        if found:
+            used.add(mediacheck._key(found[1]))  # one file, one game
+            counts[field]["relink"] += 1
+            relink.append({"index": i, "path": path, "name": name, "tag": field,
+                           "value": found[0], "old": bad["value"] if bad else ""})
+            continue
+        if bad:
+            counts[field]["broken"] += 1
+            broken.append(dict(bad, name=bad.get("name") or name))
+            continue
+        counts[field]["missing"] += 1
+        missing_media.append(field)
+    rom_full = romcheck._entry_full(path.strip())
+    if rom_full and os.path.exists(rom_full) and _outside(path.strip(), rom_full, xml_store.rom_dir()):
+        outside.append({"index": i, "path": path, "name": name, "tag": "path", "value": path})
+    roms_missing = None
+    if rom_full is not None and not os.path.exists(rom_full):
+        roms_missing = {
+            "index": i, "path": path, "name": name,
+            "media": sum(1 for f in MEDIA_DIRS if (text.get(f) or "")),
+        }
+    missing_meta = [f for f in META_FIELDS if not text.get(f)]
+    return {
+        "index": i, "path": path, "name": name,
+        "missing_media": missing_media, "missing_meta": missing_meta,
+        "relink": relink, "broken": broken, "outside": outside,
+        "roms_missing": roms_missing, "counts": counts,
+    }
+
+
+def inspect_game(path):
+    """Re-evaluate one game of the open gamelist against the files on disk.
+
+    Returns the same row shapes as ``scan`` for that path, or None if no entry
+    has that ``<path>``. Does not walk the media folders (orphans stay as they
+    were on the last full scan).
+    """
+    tree = load_xml()
+    games = tree.getroot().findall("game")
+    esde_mode = xml_store.PROFILE is not None
+    fields = list(xml_store.media_fields())
+    used = set()
+    target = None
+    for i, game in enumerate(games):
+        if (game.findtext("path", "") or "") == path:
+            target = (i, game)
+        for child in game:
+            if isinstance(child.tag, str) and child.tag not in mediacheck.NOT_FILES:
+                full = mediacheck._full(child.text)
+                if full:
+                    used.add(mediacheck._key(full))
+    if target is None:
+        return None
+    i, game = target
+    # Broken tags, including Batocera tags that are not GME fields
+    broken_for = {}
+    for child in game:
+        if not isinstance(child.tag, str) or child.tag in mediacheck.NOT_FILES:
+            continue
+        full = mediacheck._full(child.text)
+        if full and child.tag in mediacheck.MEDIA_TAGS and not os.path.exists(full):
+            broken_for[child.tag] = {
+                "index": i, "path": path, "name": _name(game),
+                "tag": child.tag, "value": (child.text or "").strip(),
+            }
+    one = evaluate_game(i, game, fields, esde_mode, _Folder(xml_store.BASE_DIR), used, broken_for)
+    # Unknown media tags (not in ``fields``) still belong in ``broken``
+    known = {b["tag"] for b in one["broken"]}
+    for tag, row in broken_for.items():
+        if tag not in fields and tag not in known:
+            one["broken"].append(dict(row, name=row["name"] or one["name"]))
+    return one
+
 
 def media_top():
     """Folder the unused media are relative to: the gamelist's, or ES-DE's media folder."""
@@ -549,6 +629,29 @@ def api_health_apply():
     return jsonify({
         "success": True, "relinked": relinked, "unlinked": unlinked, "removed": removed,
         "orphans": moved, "freed": freed, "failed": failed, "mode": mode, "batch": batch, "backup": backup,
+    })
+
+
+
+@bp.route("/api/health/recheck", methods=["POST"])
+def api_health_recheck():
+    """Refresh one game of a cached report; say whether the reviewed scan is still current."""
+    err = require_gamelist()
+    if err:
+        return err
+    body = request.get_json(silent=True) or {}
+    job_id = body.get("job")
+    stale = True
+    if job_id:
+        stale = jobs.reusable(job_id, "health") is None
+    path = body.get("path") if isinstance(body.get("path"), str) else ""
+    game = inspect_game(path) if path else None
+    return jsonify({
+        "success": True,
+        "stale": stale,
+        "gone": bool(path) and game is None,
+        "game": game,
+        "quarantine": quarantine_summary(),
     })
 
 

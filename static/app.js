@@ -877,6 +877,7 @@ function setNoGamelistUi(loaded) {
   setScrapeEnabled(false);
   setGamelistActionsEnabled(!!loaded);
   if (!loaded) {
+    clearHealthCache();
     if (empty) empty.hidden = false;
     if (emptySelect) emptySelect.hidden = true;
     if (emptyOpen) emptyOpen.hidden = false;
@@ -909,6 +910,9 @@ async function loadGames() {
     window.__gmeSession = data.session_id;
     window.__gmeLoaded = loaded;
     games = data.games || [];
+    if (window.__gmeXmlPath && data.xml_path && recentKey(window.__gmeXmlPath) !== recentKey(data.xml_path)) {
+      clearHealthCache();
+    }
     if (!loaded) {
       window.__gmeXmlPath = null;
       savedBatch = null;
@@ -1437,6 +1441,7 @@ async function saveAllChanges() {
       renderList(document.getElementById("search").value);      // genre, favorite… change the filters
     }
     invalidateSuggestions(keys);
+    markHealthStale();
     toast(t("editor.saved"));
     setStatus(t("status.saved"));
     return true;
@@ -2243,7 +2248,7 @@ document.addEventListener("keydown", e => {
   }
 }, true);
 
-function askConfirm({ title, bodyHtml, showBackup = true, okLabel, cancelLabel, okClass = "btn-danger", extraLabel }) {
+function askConfirm({ title, bodyHtml, showBackup = true, okLabel, cancelLabel, okClass = "btn-danger", extraLabel, sync } = {}) {
   return new Promise(resolve => {
     const overlay = document.getElementById("confirm-modal");
     document.getElementById("confirm-title").textContent = title;
@@ -2266,7 +2271,18 @@ function askConfirm({ title, bodyHtml, showBackup = true, okLabel, cancelLabel, 
     const backupCb = document.getElementById("confirm-backup");
     backupCb.checked = true;
     if (backupRow) backupRow.style.display = showBackup ? "" : "none";
+    const applySync = () => {
+      if (typeof sync !== "function") return {};
+      const extra = sync() || {};
+      if (extra.okLabel) okBtn.textContent = extra.okLabel;
+      if (extra.okClass) {
+        okBtn.classList.remove("btn-danger", "btn-accent");
+        okBtn.classList.add(extra.okClass);
+      }
+      return extra;
+    };
     overlay.classList.add("open");
+    applySync();
 
     const cleanup = (result) => {
       overlay.classList.remove("open");
@@ -2274,34 +2290,37 @@ function askConfirm({ title, bodyHtml, showBackup = true, okLabel, cancelLabel, 
       cancelBtn.removeEventListener("click", onCancel);
       extraBtn.removeEventListener("click", onExtra);
       overlay.removeEventListener("click", onOverlay);
+      overlay.removeEventListener("change", onChange);
       document.removeEventListener("keydown", onKey);
       resolve(result);
     };
     const onOk = () => cleanup({
       confirmed: true,
       backup: document.getElementById("confirm-backup").checked,
+      ...applySync(),
     });
     const onCancel = () => cleanup({ confirmed: false, backup: false });
     const onExtra = () => cleanup({ confirmed: false, backup: false, extra: true });
     const onOverlay = (e) => { if (e.target === overlay) onCancel(); };
+    const onChange = () => applySync();
     // Enter on a button presses that button (the browser does it). Elsewhere
     // it confirms, except in a dialog that deletes: there, a click is needed.
-    const danger = okClass === "btn-danger";
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         onCancel();
       } else if (e.key === "Enter" && !(e.target.closest && e.target.closest("button"))) {
         e.preventDefault();
-        if (!danger) onOk();
+        if (!okBtn.classList.contains("btn-danger")) onOk();
       }
     };
     okBtn.addEventListener("click", onOk);
     cancelBtn.addEventListener("click", onCancel);
     extraBtn.addEventListener("click", onExtra);
     overlay.addEventListener("click", onOverlay);
+    if (typeof sync === "function") overlay.addEventListener("change", onChange);
     document.addEventListener("keydown", onKey);
-    (danger ? cancelBtn : okBtn).focus();
+    (okBtn.classList.contains("btn-danger") ? cancelBtn : okBtn).focus();
   });
 }
 
@@ -2850,10 +2869,16 @@ document.getElementById("check-modal").addEventListener("click", e => {
  * Stop); every fix is confirmed, re-uses the reviewed scan (409 scan_stale:
  * scan again) and goes through the usual save (backup, undo, Batocera reload).
  * Unused media go to a quarantine (.gme-trash) by default, restorable here.
+ * The last report is kept for the open gamelist: opening a game (or closing
+ * the dialog) leaves a "Back to the health check" button, and reopening the
+ * tool shows that report instead of scanning again. A save or a gamelist
+ * change marks it as possibly stale; fixes still refuse a changed file
+ * (409 scan_stale). Switching system drops the cache.
  */
 const HEALTH_CATS = ["all", "media", "paths", "orphans", "meta"];
 const HEALTH_META_DEFAULT = ["desc", "releasedate"];
-let health = null;   // { report, job, cat, query, mediaKeys:Set, metaKeys:Set, selected:{kind:Set}, mode, view }
+let health = null;   // { report, job, cat, query, mediaKeys:Set, metaKeys:Set, selected:{kind:Set}, mode, view, scannedAt, stale, openedPath }
+let healthCache = null;  // last report of the open gamelist (same fields, Sets stored as arrays)
 
 function healthMediaDefault(r) {
   const req = requiredKeys().filter(k => r.media_fields.includes(k));
@@ -2914,17 +2939,145 @@ function healthCounts(sections) {
   };
 }
 
+function healthXmlKey() {
+  return window.__gmeXmlPath || "";
+}
+function healthCacheValid() {
+  return !!(healthCache && healthCache.report && healthCache.xmlPath && healthXmlKey()
+    && recentKey(healthCache.xmlPath) === recentKey(healthXmlKey()));
+}
+function healthWhen(ts) {
+  if (!ts) return "";
+  return new Date(ts).toLocaleString(currentLocale || "fr", { dateStyle: "short", timeStyle: "short" });
+}
+function stashHealthCache() {
+  if (!health || !health.report || !healthXmlKey()) return;
+  const body = document.getElementById("health-body");
+  healthCache = {
+    xmlPath: healthXmlKey(),
+    report: health.report,
+    job: health.job,
+    cat: health.cat,
+    query: health.query,
+    mediaKeys: [...(health.mediaKeys || [])],
+    metaKeys: [...(health.metaKeys || [])],
+    selected: Object.fromEntries(Object.entries(health.selected || {}).map(([k, v]) => [k, [...v]])),
+    mode: health.mode,
+    scannedAt: health.scannedAt,
+    stale: !!health.stale,
+    openedPath: health.openedPath || null,
+    scroll: body ? body.scrollTop : 0,
+  };
+}
+function clearHealthCache() {
+  healthCache = null;
+  updateHealthReturn();
+}
+function markHealthStale() {
+  if (health) health.stale = true;
+  if (healthCacheValid()) healthCache.stale = true;
+}
+function updateHealthReturn() {
+  const btn = document.getElementById("health-return");
+  if (!btn) return;
+  const show = healthCacheValid() && !document.getElementById("health-modal").classList.contains("open");
+  btn.hidden = !show;
+  if (show) {
+    const time = healthWhen(healthCache.scannedAt);
+    btn.title = time ? t("health.cached_at", { time }) : t("health.return_btn");
+  }
+}
+function restoreHealthFromCache() {
+  const c = healthCache;
+  health = {
+    report: c.report,
+    job: c.job,
+    cat: c.cat,
+    query: c.query,
+    mediaKeys: new Set(c.mediaKeys),
+    metaKeys: new Set(c.metaKeys),
+    selected: Object.fromEntries(Object.entries(c.selected || {}).map(([k, v]) => [k, new Set(v)])),
+    mode: c.mode || "quarantine",
+    view: "report",
+    scannedAt: c.scannedAt,
+    stale: !!c.stale,
+    openedPath: c.openedPath || null,
+  };
+  renderHealth();
+  const body = document.getElementById("health-body");
+  if (body) body.scrollTop = c.scroll || 0;
+}
+function mergeHealthGame(slice) {
+  if (!health || !health.report || !slice) return;
+  const r = health.report;
+  const path = slice.path;
+  const drop = arr => (arr || []).filter(x => x.path !== path);
+  if (slice.gone) {
+    r.relink = drop(r.relink);
+    r.broken = drop(r.broken);
+    r.outside = drop(r.outside);
+    r.roms_missing = drop(r.roms_missing);
+    r.entries = (r.entries || []).filter(e => e.path !== path);
+    Object.values(health.selected).forEach(set => {
+      [...set].forEach(k => { if (k === path || k.startsWith(path + "\u0001")) set.delete(k); });
+    });
+    return;
+  }
+  r.relink = drop(r.relink).concat(slice.relink || []);
+  r.broken = drop(r.broken).concat(slice.broken || []);
+  r.outside = drop(r.outside).concat(slice.outside || []);
+  r.roms_missing = drop(r.roms_missing).concat(slice.roms_missing ? [slice.roms_missing] : []);
+  r.entries = (r.entries || []).filter(e => e.path !== path);
+  if ((slice.missing_media || []).length || (slice.missing_meta || []).length) {
+    r.entries.push({
+      index: slice.index, path, name: slice.name,
+      missing_media: slice.missing_media || [], missing_meta: slice.missing_meta || [],
+    });
+  }
+}
+async function refreshHealthOnReturn() {
+  if (!health) return;
+  const path = health.openedPath || "";
+  health.openedPath = null;
+  if (healthCache) healthCache.openedPath = null;
+  const scroll = document.getElementById("health-body").scrollTop;
+  try {
+    const d = await apiFetch("/api/health/recheck", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, job: health.job }),
+    });
+    if (!health) return;
+    if (d.stale) health.stale = true;
+    if (d.quarantine) health.report.quarantine = d.quarantine;
+    if (path && d.game) mergeHealthGame(d.game);
+    else if (path && d.gone) mergeHealthGame({ path, gone: true });
+    renderHealth();
+    document.getElementById("health-body").scrollTop = scroll;
+  } catch (_) { /* the cached report stays; Analyser à nouveau is still there */ }
+}
+
 async function openHealth() {
   closeMenu(null, false);
   if (!(await confirmLeaveEditor())) return;
+  if (healthCacheValid()) {
+    restoreHealthFromCache();
+    document.getElementById("health-modal").classList.add("open");
+    document.getElementById("health-close").focus();
+    updateHealthReturn();
+    await refreshHealthOnReturn();
+    return;
+  }
   health = { report: null, job: null, cat: "all", query: "", mediaKeys: null, metaKeys: new Set(HEALTH_META_DEFAULT),
-    selected: {}, mode: "quarantine", view: "report" };
+    selected: {}, mode: "quarantine", view: "report", scannedAt: null, stale: false, openedPath: null };
   document.getElementById("health-stats").innerHTML = "";
   document.getElementById("health-filters").innerHTML = "";
   document.getElementById("health-body").innerHTML = "";
   document.getElementById("health-quarantine").hidden = true;
+  const staleEl = document.getElementById("health-stale");
+  if (staleEl) staleEl.hidden = true;
   document.getElementById("health-modal").classList.add("open");
   document.getElementById("health-close").focus();
+  updateHealthReturn();
   await scanHealth();
 }
 async function scanHealth() {
@@ -2954,6 +3107,9 @@ async function scanHealth() {
 function setHealthReport(report, jobId) {
   health.report = report;
   health.job = jobId;
+  health.scannedAt = Date.now();
+  health.stale = false;
+  health.openedPath = null;
   if (!health.mediaKeys) health.mediaKeys = healthMediaDefault(report);
   health.selected = {};
   healthSections().forEach(s => { health.selected[s.kind] = new Set(s.on ? s.rows.map(r => r.key) : []); });
@@ -2962,9 +3118,11 @@ function setHealthReport(report, jobId) {
 function closeHealth() {
   const modal = document.getElementById("health-modal");
   if (!modal.classList.contains("open")) return;
+  stashHealthCache();
   modal.classList.remove("open");
   stopScanJobs();
   health = null;
+  updateHealthReturn();
 }
 
 function renderHealth() {
@@ -2972,9 +3130,16 @@ function renderHealth() {
   const sections = healthSections();
   const counts = healthCounts(sections);
   const system = (currentSystem && (currentSystem.label || currentSystem.folder)) || "";
+  const when = healthWhen(health.scannedAt);
   document.getElementById("health-intro").innerHTML = escapeHtml(t("health.intro", { system, n: fmtCount(r.games) })) +
     ` <code>${escapeHtml(r.base_dir)}</code>` +
+    (when ? ` <span class="health-note" id="health-cached-at">${escapeHtml(t("health.cached_at", { time: when }))}</span>` : "") +
     (r.roms_unlisted ? ` <span class="health-note">${escapeHtml(t("health.unlisted", { n: fmtCount(r.roms_unlisted) }))}</span>` : "");
+  const staleEl = document.getElementById("health-stale");
+  if (staleEl) {
+    staleEl.hidden = !health.stale;
+    staleEl.innerHTML = health.stale ? `${icon("alert-triangle")}<span>${escapeHtml(t("health.maybe_stale"))}</span>` : "";
+  }
   const card = (cat, label, n, sub) => `<button type="button" class="rc-stat health-card${n ? " is-warn" : " is-ok"}` +
     `${health.cat === cat ? " is-active" : ""}" data-health-cat="${cat}" aria-pressed="${health.cat === cat}">` +
     `<span class="rc-stat-n">${escapeHtml(fmtCount(n))}</span><span class="rc-stat-label">${escapeHtml(label)}</span>` +
@@ -3116,15 +3281,39 @@ async function healthApply(kind, btn) {
       bodyHtml: healthListHtml(rows.map(r => `${r.name} — ${r.path}`), `<p>${escapeHtml(t("health.confirm_remove_note"))}</p>`) };
   } else if (kind === "orphans") {
     const size = fmtSize(rows.reduce((a, r) => a + (r.size || 0), 0));
-    const note = t("health.confirm_orphans_" + health.mode, { root: (health.report.quarantine || {}).root || ".gme-trash" });
+    const root = (health.report.quarantine || {}).root || ".gme-trash";
+    const modeNote = m => escapeHtml(t("health.confirm_orphans_" + m, { root, n, size }));
+    const modes = ["quarantine", "trash", "delete"].map(m =>
+      `<label class="health-confirm-mode${m === "delete" ? " is-danger" : ""}">` +
+      `<input type="radio" name="health-confirm-mode" value="${m}"${health.mode === m ? " checked" : ""} />` +
+      `<span><strong>${escapeHtml(t("health.mode_" + m))}</strong>` +
+      `<span class="health-confirm-mode-note">${modeNote(m)}</span></span></label>`).join("");
+    const extra = `<fieldset class="health-confirm-modes" role="radiogroup" aria-label="${escapeHtml(t("health.mode_label"))}">${modes}</fieldset>` +
+      `<p class="health-confirm-delete-warn" id="health-confirm-delete-warn"${health.mode === "delete" ? "" : " hidden"}>` +
+      `${icon("alert-triangle")}<span>${escapeHtml(t("health.confirm_orphans_delete_warn", { n, size }))}</span></p>`;
     body = { orphans: rows.map(r => r.key), orphan_mode: health.mode };
     ask = { title: t("health.confirm_orphans_title", { n, size }), showBackup: false,
       okClass: health.mode === "quarantine" ? "btn-accent" : "btn-danger",
       okLabel: t("health.do_orphans_" + health.mode, { n }),
-      bodyHtml: healthListHtml(rows.map(r => r.path), `<p>${escapeHtml(note)}</p>`) };
+      bodyHtml: healthListHtml(rows.map(r => r.path), extra),
+      sync() {
+        const mode = (document.querySelector("input[name='health-confirm-mode']:checked") || {}).value || "quarantine";
+        const warn = document.getElementById("health-confirm-delete-warn");
+        if (warn) warn.hidden = mode !== "delete";
+        document.querySelectorAll(".health-confirm-mode").forEach(el => {
+          el.classList.toggle("is-active", el.querySelector("input") && el.querySelector("input").value === mode);
+        });
+        return { mode, okLabel: t("health.do_orphans_" + mode, { n }),
+          okClass: mode === "quarantine" ? "btn-accent" : "btn-danger" };
+      } };
   } else return;
   const ok = await askConfirm(ask);
   if (!ok.confirmed || !health) return;
+  if (kind === "orphans") {
+    const mode = ok.mode || health.mode;
+    health.mode = mode;
+    body.orphan_mode = mode;
+  }
   setBusy(btn, true);
   setStatus(t("romcheck.applying"));
   const mine = health;
@@ -3163,6 +3352,7 @@ async function healthGames(kind, act) {
   selection.clear();
   games.forEach(g => { if (paths.has(g.path)) selection.add(g.path); });
   selectionChanged();
+  if (act === "scrape" || act === "bulk") markHealthStale();
   closeHealth();
   if (act === "scrape") await openBatch(true);
   else if (act === "bulk") openBulk("set");
@@ -3173,6 +3363,7 @@ async function healthOpenGame(path) {
   const listIndex = games.findIndex(g => g.path === path);
   if (listIndex < 0) { toast(t("health.game_gone"), "warning"); return; }
   if (!(await confirmLeaveEditor())) return;
+  health.openedPath = path;
   closeHealth();
   selectGame(listIndex);
 }
@@ -3263,6 +3454,7 @@ function exportHealth() {
 }
 
 document.getElementById("btn-health").addEventListener("click", () => openHealth());
+document.getElementById("health-return").addEventListener("click", () => openHealth());
 document.getElementById("health-close").addEventListener("click", closeHealth);
 document.getElementById("health-cancel").addEventListener("click", closeHealth);
 document.getElementById("health-rescan").addEventListener("click", () => { if (health) { health.view = "report"; scanHealth(); } });
@@ -7844,6 +8036,7 @@ async function historyMove(direction, { to = null, expect = null } = {}) {
     });
     window.__gmeSession = d.session_id;     // same gamelist: the open game stays, by its path
     if (d.paths && d.paths.length) stampMedia(d.paths);
+    markHealthStale();
     await loadGames();
     const names = d.steps.map(historyLabel);
     let msg = t(direction < 0 ? "history.undone" : "history.redone", {

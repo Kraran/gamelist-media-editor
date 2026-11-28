@@ -1346,7 +1346,7 @@
     "do_remove": "Ta bort ur gamelist ({n})",
     "do_orphans_quarantine": "Sätt i karantän ({n})",
     "do_orphans_trash": "Till papperskorgen ({n})",
-    "do_orphans_delete": "Radera ({n})",
+    "do_orphans_delete": "Radera permanent ({n})",
     "do_scrape": "Scrapa ({n})",
     "do_bulk": "Massredigera",
     "do_select": "Markera i listan",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "{n} kvar i karantän (en fil med samma namn finns)",
     "purged": "{n} fil(er) raderade permanent",
     "ov_title": "Hälsokontroll: {system}",
-    "col_orphans_title": "Filer i mediamapparna som inget spel använder"
+    "col_orphans_title": "Filer i mediamapparna som inget spel använder",
+    "confirm_orphans_delete_warn": "Detta går inte att ångra: {n} fil(er) ({size}) raderas permanent. Du kan inte återställa dem från GME.",
+    "return_btn": "Tillbaka till hälsokontrollen",
+    "cached_at": "Analyserad {time}",
+    "maybe_stale": "Gamelistan kan ha ändrats sedan den här analysen. Åtgärder kommer att be dig analysera igen."
   }
 }

@@ -1346,7 +1346,7 @@
     "do_remove": "Retirer du gamelist ({n})",
     "do_orphans_quarantine": "Mettre en quarantaine ({n})",
     "do_orphans_trash": "Mettre à la Corbeille ({n})",
-    "do_orphans_delete": "Supprimer ({n})",
+    "do_orphans_delete": "Supprimer définitivement ({n})",
     "do_scrape": "Scraper ({n})",
     "do_bulk": "Modifier en masse",
     "do_select": "Cocher dans la liste",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "{n} laissé(s) en quarantaine (un fichier du même nom existe)",
     "purged": "{n} fichier(s) supprimé(s) définitivement",
     "ov_title": "Contrôle de santé : {system}",
-    "col_orphans_title": "Fichiers des dossiers de médias qu’aucun jeu n’utilise"
+    "col_orphans_title": "Fichiers des dossiers de médias qu’aucun jeu n’utilise",
+    "confirm_orphans_delete_warn": "Cette action est irréversible : {n} fichier(s) ({size}) seront définitivement supprimés. Tu ne pourras pas les restaurer depuis GME.",
+    "return_btn": "Retour au contrôle de santé",
+    "cached_at": "Analysé à {time}",
+    "maybe_stale": "Le gamelist a peut-être changé depuis cette analyse. Les corrections demanderont d'analyser à nouveau."
   }
 }
