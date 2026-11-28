@@ -35,9 +35,11 @@ def folder(tmp_path):
         (root / f"{rom}.zip").write_bytes(b"rom")
     picture_file(root / "images" / "alpha-image.png", (1600, 1200), 1)           # big dimensions and size
     picture_file(root / "images" / "bravo-thumb.jpg", (700, 500), 2, "JPEG", quality=98)   # fits its box, heavy
-    picture_file(root / "images" / "charlie-wheel.png", (1200, 800), 3, alpha=True)   # transparent
+    # 1200×800 noisy RGBA is ~1,045,466 bytes here, only 3 KiB under 1 MiB: a slightly
+    # calmer PNG stays under the overview's 1 MB "heavy" threshold on every encoder.
+    picture_file(root / "images" / "charlie-wheel.png", (1200, 800), 3, alpha=True, blend=0.03)
     save(Image.new("RGB", (64, 48), (10, 120, 40)), root / "images" / "small.png")
-    picture_file(root / "images" / "delta-image.jpg", (1600, 1200), 4, "JPEG", quality=97)
+    picture_file(root / "images" / "delta-image.jpg", (1600, 1200), 4, "JPEG", quality=95)
     picture_file(root / "images" / "unused.png", (900, 600), 5)
     (root / "videos" / "alpha.mp4").write_bytes(b"\x00" * 250_000)
     xml_store.set_gamelist_path(str(root / "gamelist.xml"))
@@ -511,6 +513,10 @@ def test_overview_counts_disk_usage(folder, client):
     assert res["disk_by_kind"]["video"] == 250_000
     assert res["disk_bytes"] == sum(res["disk_by_kind"].values()) == sum(
         p.stat().st_size for p in (folder / "images").iterdir()) + 250_000
+    # the 1 MB default: only Alpha's PNG (every other fixture file stays under, including
+    # Charlie's 1200×800 wheel, whose encoded size is close on some Pillow/zlib builds)
+    heavy = sorted(p.name for p in (folder / "images").iterdir() if p.stat().st_size > 1024 * 1024)
+    assert heavy == ["alpha-image.png"], heavy
     assert res["heavy_images"] == 1 and res["heavy_bytes"] == os.path.getsize(folder / "images" / "alpha-image.png")
     assert res["orphan_bytes"] == os.path.getsize(folder / "images" / "unused.png")
 
