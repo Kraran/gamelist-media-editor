@@ -42,6 +42,7 @@ Version documentée : **1.8.0**
 - **Médias requis par système** : le compteur de la liste, le filtre et **Suivant incomplet** (`N`) s’en servent
 - Rapide sur de très grosses listes (30 000 jeux MAME s’ouvrent en une seconde environ)
 - Badge système dans l’en-tête
+- **Contrôle de santé** d’un gamelist : médias à relier, manquants, chemins cassés, entrées sans ROM, médias inutilisés et infos incomplètes en un écran, avec des corrections confirmées, sauvegardées et annulables ; les médias inutilisés vont en **quarantaine restaurable** (`.gme-trash`) par défaut. La vue multi-systèmes compte les médias inutilisés de chaque système
 
 ## Session
 

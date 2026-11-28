@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Blueprint, jsonify, request
 from lxml import etree
 
-from gme import esde, recent, xml_store
+from gme import esde, mediacheck, recent, xml_store
 from gme.http import api_err
 from gme.i18n import st
 from gme.log import log
@@ -233,8 +233,10 @@ def scan_system(system):
     out = dict(system)
     out.update({"games": 0, "roms_missing": 0, "roms_unlisted": 0, "roms": 0, "error": None,
                 "media": {f: {"present": 0, "broken": 0, "missing": 0} for f in xml_store.MEDIA_DIRS},
-                "meta_missing": {f: 0 for f in META_FIELDS}, "scraped": 0, "hidden": 0})
+                "meta_missing": {f: 0 for f in META_FIELDS}, "scraped": 0, "hidden": 0,
+                "orphans": 0, "orphan_bytes": 0, "relinkable": 0})
     listing = _Listing()
+    used = set()                              # every file a tag points to (unused media)
     listed, used_exts, nested = set(), set(), False
     xml = system.get("xml")
     layout = esde.layout_for_gamelist(xml) if xml else None
@@ -255,6 +257,12 @@ def scan_system(system):
         out["games"] = len(games)
         for game in games:
             text = {c.tag: (c.text or "").strip() for c in reversed(game) if isinstance(c.tag, str)}
+            if index is None:
+                for tag, value in text.items():
+                    if tag not in mediacheck.NOT_FILES and value and "://" not in value:
+                        mfull = _resolve(path, value)
+                        if mfull is not None:
+                            used.add(_key(mfull))
             rom = text.get("path", "")
             full = _resolve(path, rom)
             if full is not None:
@@ -294,6 +302,28 @@ def scan_system(system):
         roms = []
     out["roms"] = len(roms)
     out["roms_unlisted"] = sum(1 for r in roms if _key(r) not in listed)
+    if xml:                                   # unused media: the health check's rules
+        if layout is None:                    # a file waiting to be relinked is not unused
+            from gme import health
+            folder = health._Folder(system["path"])
+            for game in games:
+                for field in xml_store.MEDIA_DIRS:
+                    value = (game.findtext(field, "") or "").strip()
+                    mfull = _resolve(path, value) if value else None
+                    if value and ("://" in value or (mfull is not None and listing.exists(mfull))):
+                        continue
+                    found = health.relink_candidate(game, field, folder, used)
+                    if found:
+                        used.add(_key(found[1]))
+                        out["relinkable"] += 1
+        if layout is not None:
+            folders = [(f, os.path.join(layout.media_dir, f)) for f in sorted(set(esde.FOLDERS.values()))]
+            stems = mediacheck.esde_rom_stems(layout)
+        else:
+            folders = [(f, os.path.join(system["path"], f)) for f in mediacheck.MEDIA_FOLDERS]
+            stems = None
+        _, orphans, size = mediacheck.find_orphans(folders, used, stems, rel=lambda full: full)
+        out["orphans"], out["orphan_bytes"] = len(orphans), size
     return out
 
 

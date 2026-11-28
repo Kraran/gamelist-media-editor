@@ -196,3 +196,15 @@ def test_stop(roms, client, monkeypatch):
     assert overview.wait()
     data = client.get("/api/overview", headers=LOCAL).get_json()
     assert data["state"] == "stopped" and data["done"] < 4
+
+
+def test_unused_media_are_counted_per_system(roms):
+    (roms / "snes" / "images" / "old.PNG").write_bytes(b"o" * 40)          # no tag points to it
+    (roms / "snes" / "images" / "bravo-image.png").write_bytes(b"b")       # Bravo's to relink: not unused
+    (roms / "snes" / "images" / ".gme-trash").mkdir()
+    (roms / "snes" / "images" / ".gme-trash" / "aside.png").write_bytes(b"x")
+    s = by_folder([overview.scan_system(x) for x in overview.list_systems(str(roms))])
+    assert (s["snes"]["orphans"], s["snes"]["orphan_bytes"]) == (1, 40)
+    assert s["snes"]["relinkable"] == 1
+    assert s["nes"]["orphans"] == 0                                       # ./images/one-marquee.png is used
+    assert s["gba"].get("orphans", 0) == 0

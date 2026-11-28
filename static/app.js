@@ -2053,7 +2053,7 @@ document.addEventListener("keydown", e => {
     return;
   }
   for (const [id, close] of [["imgedit-modal", () => closeImageEditor()], ["bulk-modal", () => closeBulk()], ["stats-modal", () => closeStats()], ["mbatch-modal", () => closeMultiBatch()], ["overview-modal", () => closeOverview()],
-    ["dat-modal", () => closeDatTool()], ["newgl-modal", () => closeNewGamelist()]]) {
+    ["health-modal", () => closeHealth()], ["dat-modal", () => closeDatTool()], ["newgl-modal", () => closeNewGamelist()]]) {
     const el = document.getElementById(id);
     if (el && el.classList.contains("open")) {
       if (e.key === "Escape") {
@@ -2212,7 +2212,7 @@ document.addEventListener("keydown", e => {
 /* --- Dialogs: Tab stays inside the open one -----------------------------------
  * The page behind a dialog cannot be reached with the keyboard. The confirm
  * dialog can open above another one, so it is looked at first. */
-const DIALOG_IDS = ["confirm-modal", "media-lightbox", "ss-modal", "batch-modal", "check-modal", "backups-modal", "bulk-modal",
+const DIALOG_IDS = ["confirm-modal", "media-lightbox", "ss-modal", "batch-modal", "check-modal", "health-modal", "backups-modal", "bulk-modal",
   "imgedit-modal", "stats-modal", "mbatch-modal", "overview-modal", "dat-modal", "newgl-modal", "open-gamelist-modal",
   "settings-modal", "about-modal"];
 function topDialog() {
@@ -2520,7 +2520,7 @@ document.getElementById("btn-required-media").addEventListener("click", () => op
 /* --- Actions on the whole gamelist (app bar ⋯ menu) ----------------------- */
 setupMenu("actions-menu", "btn-actions");
 function setGamelistActionsEnabled(on) {
-  ["btn-bulk", "btn-stats", "btn-batch-scrape", "btn-manual-backup", "btn-backup-history", "btn-fill-arcade", "btn-rom-check", "btn-dat-tool", "btn-media-check"].forEach(id => {
+  ["btn-bulk", "btn-stats", "btn-batch-scrape", "btn-manual-backup", "btn-backup-history", "btn-fill-arcade", "btn-rom-check", "btn-dat-tool", "btn-media-check", "btn-health"].forEach(id => {
     document.getElementById(id).disabled = !on;
   });
 }
@@ -2842,6 +2842,509 @@ document.getElementById("check-export").addEventListener("click", exportCheck);
 document.getElementById("check-modal").addEventListener("click", e => {
   if (e.target.id === "check-modal") closeCheck();
 });
+
+/* --- Health check (Actions › Health check) -----------------------------------
+ * One report on the open gamelist (gme/health.py): media to relink, links to
+ * missing files, games whose ROM is gone, paths that leave the folder, unused
+ * media, missing media and missing information. The scan runs as a job (bar,
+ * Stop); every fix is confirmed, re-uses the reviewed scan (409 scan_stale:
+ * scan again) and goes through the usual save (backup, undo, Batocera reload).
+ * Unused media go to a quarantine (.gme-trash) by default, restorable here.
+ */
+const HEALTH_CATS = ["all", "media", "paths", "orphans", "meta"];
+const HEALTH_META_DEFAULT = ["desc", "releasedate"];
+let health = null;   // { report, job, cat, query, mediaKeys:Set, metaKeys:Set, selected:{kind:Set}, mode, view }
+
+function healthMediaDefault(r) {
+  const req = requiredKeys().filter(k => r.media_fields.includes(k));
+  return new Set(req.length ? req : ["image"]);
+}
+function healthMatch(row) {
+  const q = health.query;
+  if (!q) return true;
+  return [row.name, row.path, row.value].some(v => v && String(v).toLowerCase().includes(q));
+}
+/** Rows of every section, the search applied (not the category: it only hides sections). */
+function healthSections() {
+  const r = health.report;
+  const fl = k => fieldLabel(k);
+  const metaLabel = k => t("scrape.field_" + k, null, k);
+  const missing = r.entries.map(e => ({ ...e, mm: e.missing_media.filter(k => health.mediaKeys.has(k)),
+    mt: e.missing_meta.filter(k => health.metaKeys.has(k)) }));
+  const sections = [
+    { kind: "relink", cat: "media", icon: "link", title: t("health.relink_title"), desc: t("health.relink_desc"),
+      rows: r.relink.map(x => ({ key: x.path + "\u0001" + x.tag, name: x.name, path: x.value, value: x.path,
+        meta: fl(x.tag) + (x.old ? " · " + t("health.replaces", { old: x.old }) : ""), game: x.path })),
+      on: true, action: "relink" },
+    { kind: "missing", cat: "media", icon: "photo", title: t("health.missing_title"), desc: t("health.missing_desc"),
+      rows: missing.filter(e => e.mm.length).map(e => ({ key: e.path, name: e.name, path: e.path,
+        meta: e.mm.map(fl).join(", "), game: e.path })), on: true, action: "games" },
+    { kind: "broken", cat: "paths", icon: "alert-triangle", title: t("health.broken_title"), desc: t("health.broken_desc"),
+      rows: r.broken.map(x => ({ key: x.path + "\u0001" + x.tag, name: x.name || x.path, path: x.value, value: x.path,
+        meta: fl(x.tag), game: x.path })), on: true, action: "unlink" },
+    { kind: "roms", cat: "paths", icon: "file", title: t("health.roms_title"), desc: t("health.roms_desc"),
+      warning: mostlyMissing(r.roms_missing.length, r.games, 5) ? t("romcheck.missing_warning") : "",
+      rows: r.roms_missing.map(x => ({ key: x.path, name: x.name, path: x.path,
+        meta: x.media ? t("romcheck.media_n", { n: x.media }) : "", game: x.path })),
+      on: !mostlyMissing(r.roms_missing.length, r.games, 5), action: "remove" },
+    { kind: "outside", cat: "paths", icon: "external-link", title: t("health.outside_title"), desc: t("health.outside_desc"),
+      rows: r.outside.map(x => ({ key: x.path + "\u0001" + x.tag, name: x.name, path: x.value,
+        meta: x.tag === "path" ? t("health.rom") : fl(x.tag), game: x.path })), on: false, action: null },
+    { kind: "orphans", cat: "orphans", icon: "trash", title: t("health.orphans_title"),
+      desc: t("mediacheck.orphans_desc", { folders: (r.media_folders || []).join(", ") || "—" }),
+      warning: mostlyMissing(r.orphans.length, r.media_files, 20) ? t("mediacheck.orphans_warning") : "",
+      rows: r.orphans.map(o => ({ key: o.path, name: o.path.split("/").pop(), path: o.path, meta: fmtSize(o.size), size: o.size,
+        thumb: CHECK_IMAGE_EXTS.test(o.path) ? o.path : "" })),
+      on: !mostlyMissing(r.orphans.length, r.media_files, 20), action: "orphans" },
+    { kind: "meta", cat: "meta", icon: "align-left", title: t("health.meta_title"), desc: t("health.meta_desc"),
+      rows: missing.filter(e => e.mt.length).map(e => ({ key: e.path, name: e.name, path: e.path,
+        meta: e.mt.map(metaLabel).join(", "), game: e.path })), on: true, action: "games" },
+  ];
+  sections.forEach(s => { s.total = s.rows.length; s.rows = s.rows.filter(healthMatch); });
+  return sections;
+}
+
+function healthCounts(sections) {
+  const n = kind => sections.find(s => s.kind === kind).total;
+  return {
+    media: n("relink") + n("missing"),
+    paths: n("broken") + n("roms") + n("outside"),
+    orphans: n("orphans"),
+    meta: n("meta"),
+  };
+}
+
+async function openHealth() {
+  closeMenu(null, false);
+  if (!(await confirmLeaveEditor())) return;
+  health = { report: null, job: null, cat: "all", query: "", mediaKeys: null, metaKeys: new Set(HEALTH_META_DEFAULT),
+    selected: {}, mode: "quarantine", view: "report" };
+  document.getElementById("health-stats").innerHTML = "";
+  document.getElementById("health-filters").innerHTML = "";
+  document.getElementById("health-body").innerHTML = "";
+  document.getElementById("health-quarantine").hidden = true;
+  document.getElementById("health-modal").classList.add("open");
+  document.getElementById("health-close").focus();
+  await scanHealth();
+}
+async function scanHealth() {
+  const mine = health;
+  const intro = document.getElementById("health-intro");
+  intro.innerHTML = busyHtml(t("health.scanning"), "", "span");
+  document.getElementById("health-rescan").disabled = true;
+  setStatus(t("health.scanning"));
+  try {
+    const job = await runScanJob("/api/health/scan", {}, intro, t("health.scanning"));
+    if (health !== mine) return;
+    if (!job) {
+      closeHealth();
+      toast(t("jobs.stopped"), "info");
+      setStatus(t("jobs.stopped"));
+      return;
+    }
+    setHealthReport(job.result, job.id);
+    setStatus(t("status.done"));
+  } catch (e) {
+    if (health === mine) closeHealth();
+    handleError(e);
+  } finally {
+    if (health === mine) document.getElementById("health-rescan").disabled = false;
+  }
+}
+function setHealthReport(report, jobId) {
+  health.report = report;
+  health.job = jobId;
+  if (!health.mediaKeys) health.mediaKeys = healthMediaDefault(report);
+  health.selected = {};
+  healthSections().forEach(s => { health.selected[s.kind] = new Set(s.on ? s.rows.map(r => r.key) : []); });
+  renderHealth();
+}
+function closeHealth() {
+  const modal = document.getElementById("health-modal");
+  if (!modal.classList.contains("open")) return;
+  modal.classList.remove("open");
+  stopScanJobs();
+  health = null;
+}
+
+function renderHealth() {
+  const r = health.report;
+  const sections = healthSections();
+  const counts = healthCounts(sections);
+  const system = (currentSystem && (currentSystem.label || currentSystem.folder)) || "";
+  document.getElementById("health-intro").innerHTML = escapeHtml(t("health.intro", { system, n: fmtCount(r.games) })) +
+    ` <code>${escapeHtml(r.base_dir)}</code>` +
+    (r.roms_unlisted ? ` <span class="health-note">${escapeHtml(t("health.unlisted", { n: fmtCount(r.roms_unlisted) }))}</span>` : "");
+  const card = (cat, label, n, sub) => `<button type="button" class="rc-stat health-card${n ? " is-warn" : " is-ok"}` +
+    `${health.cat === cat ? " is-active" : ""}" data-health-cat="${cat}" aria-pressed="${health.cat === cat}">` +
+    `<span class="rc-stat-n">${escapeHtml(fmtCount(n))}</span><span class="rc-stat-label">${escapeHtml(label)}</span>` +
+    (sub ? `<span class="rc-stat-sub">${escapeHtml(sub)}</span>` : "") + `</button>`;
+  const total = counts.media + counts.paths + counts.orphans + counts.meta;
+  document.getElementById("health-stats").innerHTML =
+    card("all", t("health.cat_all"), total, t("health.games_n", { n: fmtCount(r.games) })) +
+    card("media", t("health.cat_media"), counts.media, r.relink.length ? t("health.relinkable_n", { n: fmtCount(r.relink.length) }) : "") +
+    card("paths", t("health.cat_paths"), counts.paths, "") +
+    card("orphans", t("health.cat_orphans"), counts.orphans, r.orphan_bytes ? fmtSize(r.orphan_bytes) : "") +
+    card("meta", t("health.cat_meta"), counts.meta, "");
+  renderHealthFilters();
+  renderHealthBody(sections);
+  const q = r.quarantine || { files: 0 };
+  const qBtn = document.getElementById("health-quarantine");
+  qBtn.hidden = !q.batches;
+  document.getElementById("health-quarantine-label").textContent = t("health.quarantine_n", { n: fmtCount(q.files) });
+}
+
+function renderHealthFilters() {
+  const r = health.report;
+  const showMedia = ["all", "media"].includes(health.cat);
+  const showMeta = ["all", "meta"].includes(health.cat);
+  const box = document.getElementById("health-filters");
+  const keepFocus = document.activeElement && document.activeElement.id === "health-search";
+  let html = `<label class="health-search">${icon("search")}<input type="search" id="health-search" value="${escapeHtml(health.query)}"` +
+    ` placeholder="${escapeHtml(t("health.search"))}" aria-label="${escapeHtml(t("health.search"))}" /></label>`;
+  if (showMedia) {
+    html += `<details class="health-pick" id="health-pick-media"><summary>${icon("photo")}<span>${escapeHtml(t("health.media_types", { n: health.mediaKeys.size }))}</span></summary>` +
+      `<div class="health-pick-list">` + r.media_fields.map(k => `<label><input type="checkbox" data-health-media="${k}"` +
+      `${health.mediaKeys.has(k) ? " checked" : ""} /><span>${escapeHtml(fieldLabel(k))}</span></label>`).join("") + `</div></details>`;
+  }
+  if (showMeta) {
+    html += `<details class="health-pick" id="health-pick-meta"><summary>${icon("align-left")}<span>${escapeHtml(t("health.meta_types", { n: health.metaKeys.size }))}</span></summary>` +
+      `<div class="health-pick-list">` + r.meta_fields.map(k => `<label><input type="checkbox" data-health-meta="${k}"` +
+      `${health.metaKeys.has(k) ? " checked" : ""} /><span>${escapeHtml(t("scrape.field_" + k, null, k))}</span></label>`).join("") + `</div></details>`;
+  }
+  const open = [...box.querySelectorAll("details[open]")].map(d => d.id);
+  box.innerHTML = html;
+  open.forEach(id => { const d = document.getElementById(id); if (d) d.open = true; });
+  if (keepFocus) {
+    const input = document.getElementById("health-search");
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
+
+const HEALTH_ACTIONS = {
+  relink: s => `<button type="button" class="btn btn-sm btn-accent" data-health-act="relink">${icon("link")}<span>${escapeHtml(t("health.do_relink", { n: fmtCount(s) }))}</span></button>`,
+  unlink: s => `<button type="button" class="btn btn-sm btn-accent" data-health-act="unlink">${icon("eraser")}<span>${escapeHtml(t("health.do_unlink", { n: fmtCount(s) }))}</span></button>`,
+  remove: s => `<button type="button" class="btn btn-sm btn-danger" data-health-act="remove">${icon("trash")}<span>${escapeHtml(t("health.do_remove", { n: fmtCount(s) }))}</span></button>`,
+  orphans: s => `<button type="button" class="btn btn-sm ${health.mode === "quarantine" ? "btn-accent" : "btn-danger"}" data-health-act="orphans">` +
+    `${icon(health.mode === "quarantine" ? "archive" : "trash")}<span>${escapeHtml(t("health.do_orphans_" + health.mode, { n: fmtCount(s) }))}</span></button>`,
+  games: (s, kind) => `<button type="button" class="btn btn-sm btn-accent" data-health-act="scrape" data-health-kind="${kind}">${icon("cloud-download")}<span>${escapeHtml(t("health.do_scrape", { n: fmtCount(s) }))}</span></button>` +
+    `<button type="button" class="btn btn-sm" data-health-act="bulk" data-health-kind="${kind}">${icon("pencil")}<span>${escapeHtml(t("health.do_bulk"))}</span></button>` +
+    `<button type="button" class="btn btn-sm btn-ghost" data-health-act="select" data-health-kind="${kind}">${icon("list-check")}<span>${escapeHtml(t("health.do_select"))}</span></button>`,
+};
+
+function renderHealthBody(sections) {
+  const body = document.getElementById("health-body");
+  const top = body.scrollTop;
+  const shown = sections.filter(s => health.cat === "all" || s.cat === health.cat);
+  let html = "";
+  if (shown.every(s => !s.total)) {
+    html = `<div class="rc-all-good">${icon("circle-check")}<p>${escapeHtml(t(health.cat === "all" ? "health.all_good" : "health.cat_good"))}</p></div>`;
+  } else if (shown.every(s => !s.rows.length)) {
+    html = `<p class="bulk-empty">${escapeHtml(t("health.no_match"))}</p>`;
+  }
+  html += shown.map(healthSectionHtml).join("");
+  body.innerHTML = html;
+  body.scrollTop = top;
+}
+
+function healthSectionHtml(s) {
+  if (!s.rows.length) return "";
+  const sel = health.selected[s.kind] || new Set();
+  const visible = s.rows.slice(0, CHECK_MAX_ROWS);
+  const n = s.rows.filter(r => sel.has(r.key)).length;
+  const tick = !!s.action;
+  let extra = "";
+  if (s.warning) extra += `<p class="rc-warning">${icon("alert-triangle")}<span>${escapeHtml(s.warning)}</span></p>`;
+  if (s.kind === "orphans") {
+    extra += `<div class="health-mode" role="radiogroup" aria-label="${escapeHtml(t("health.mode_label"))}">` +
+      ["quarantine", "trash", "delete"].map(m => `<label class="rc-option"><input type="radio" name="health-mode" value="${m}"` +
+        `${health.mode === m ? " checked" : ""} /><span>${escapeHtml(t("health.mode_" + m))}</span></label>`).join("") + `</div>`;
+  }
+  const actions = s.action ? `<div class="health-actions">${HEALTH_ACTIONS[s.action](n, s.kind)}</div>` : "";
+  const all = tick ? `<input type="checkbox" data-health-all="${s.kind}"${n && n === s.rows.length ? " checked" : ""} aria-label="${escapeHtml(t("health.tick_all"))}" />` : "";
+  return `<section class="rc-section health-section" data-kind="${s.kind}">` +
+    `<div class="health-head"><label class="rc-head">${all}${icon(s.icon)}<span class="rc-title">${escapeHtml(s.title)}</span>` +
+    `<span class="rc-count">${fmtCount(s.rows.length)}</span></label>${actions}</div>` +
+    `<p class="rc-desc">${escapeHtml(s.desc)}</p>${extra}<div class="rc-list">` +
+    visible.map(row => {
+      const thumb = row.thumb !== undefined;
+      return `<div class="rc-row health-row${thumb ? " has-thumb" : ""}${tick ? "" : " no-tick"}">` +
+        (tick ? `<input type="checkbox" data-health-row="${s.kind}" value="${escapeHtml(row.key)}"${sel.has(row.key) ? " checked" : ""}` +
+          ` aria-label="${escapeHtml(row.name)}" />` : "") +
+        (thumb ? `<span class="rc-thumb">${row.thumb ? `<img src="${thumbUrl(row.thumb)}" alt="" loading="lazy" decoding="async" />`
+          : icon(/\.pdf$/i.test(row.path) ? "file-text" : "movie")}</span>` : "") +
+        `<span class="rc-name">${escapeHtml(row.name)}</span><code class="rc-path" title="${escapeHtml(row.path)}">${escapeHtml(row.path)}</code>` +
+        `<span class="rc-meta">${escapeHtml(row.meta || "")}</span>` +
+        (row.game ? `<button type="button" class="btn btn-sm btn-ghost health-open" data-health-open="${escapeHtml(row.game)}"` +
+          ` title="${escapeHtml(t("health.open_title"))}">${escapeHtml(t("health.open"))}</button>` : `<span></span>`) +
+        `</div>`;
+    }).join("") +
+    (s.rows.length > visible.length ? `<p class="rc-more">${escapeHtml(t("romcheck.more", { n: fmtCount(s.rows.length - visible.length) }))}</p>` : "") +
+    `</div></section>`;
+}
+
+/** Ticked rows of a section that the search shows. */
+function healthPicked(kind) {
+  const s = healthSections().find(x => x.kind === kind);
+  const sel = health.selected[kind] || new Set();
+  return s.rows.filter(r => sel.has(r.key));
+}
+
+function healthListHtml(names, more) {
+  return `<ul class="health-confirm-list">${names.slice(0, 8).map(n => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` +
+    (names.length > 8 ? `<p class="bulk-hint">${escapeHtml(t("romcheck.more", { n: fmtCount(names.length - 8) }))}</p>` : "") + (more || "");
+}
+
+async function healthApply(kind, btn) {
+  const rows = healthPicked(kind);
+  if (!rows.length) { toast(t("health.nothing_ticked"), "info"); return; }
+  const n = fmtCount(rows.length);
+  const pair = r => { const [path, tag] = r.key.split("\u0001"); return { path, tag }; };
+  let body, ask;
+  if (kind === "relink") {
+    body = { relink: rows.map(pair) };
+    ask = { title: t("health.confirm_relink_title", { n }), okClass: "btn-accent", okLabel: t("health.do_relink", { n }),
+      bodyHtml: healthListHtml(rows.map(r => `${r.name} — ${r.meta} → ${r.path}`), `<p>${escapeHtml(t("health.confirm_xml_note"))}</p>`) };
+  } else if (kind === "broken") {
+    body = { unlink: rows.map(pair) };
+    ask = { title: t("health.confirm_unlink_title", { n }), okClass: "btn-accent", okLabel: t("health.do_unlink", { n }),
+      bodyHtml: healthListHtml(rows.map(r => `${r.name} — ${r.meta} : ${r.path}`), `<p>${escapeHtml(t("health.confirm_unlink_note"))}</p>`) };
+  } else if (kind === "roms") {
+    body = { remove: rows.map(r => r.key) };
+    ask = { title: t("health.confirm_remove_title", { n }), okLabel: t("health.do_remove", { n }),
+      bodyHtml: healthListHtml(rows.map(r => `${r.name} — ${r.path}`), `<p>${escapeHtml(t("health.confirm_remove_note"))}</p>`) };
+  } else if (kind === "orphans") {
+    const size = fmtSize(rows.reduce((a, r) => a + (r.size || 0), 0));
+    const note = t("health.confirm_orphans_" + health.mode, { root: (health.report.quarantine || {}).root || ".gme-trash" });
+    body = { orphans: rows.map(r => r.key), orphan_mode: health.mode };
+    ask = { title: t("health.confirm_orphans_title", { n, size }), showBackup: false,
+      okClass: health.mode === "quarantine" ? "btn-accent" : "btn-danger",
+      okLabel: t("health.do_orphans_" + health.mode, { n }),
+      bodyHtml: healthListHtml(rows.map(r => r.path), `<p>${escapeHtml(note)}</p>`) };
+  } else return;
+  const ok = await askConfirm(ask);
+  if (!ok.confirmed || !health) return;
+  setBusy(btn, true);
+  setStatus(t("romcheck.applying"));
+  const mine = health;
+  try {
+    const d = await apiFetch("/api/health/apply", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, job: health.job, backup: ask.showBackup === false ? true : ok.backup }),
+    });
+    const parts = [];
+    if (d.relinked) parts.push(t("health.done_relinked", { n: d.relinked }));
+    if (d.unlinked) parts.push(t("health.done_unlinked", { n: d.unlinked }));
+    if (d.removed) parts.push(t("health.done_removed", { n: d.removed }));
+    if (d.orphans) parts.push(t("health.done_orphans_" + d.mode, { n: d.orphans, size: fmtSize(d.freed) }));
+    if (d.failed && d.failed.length) parts.push(t("mediacheck.done_failed", { n: d.failed.length }).replace(/^ · /, ""));
+    toast(parts.join(" · ") || t("health.done_nothing"), d.failed && d.failed.length ? "warning" : "success");
+    if (d.relinked || d.unlinked || d.removed) await loadGames();
+    if (health === mine) await scanHealth();
+    setStatus(t("status.done"));
+  } catch (e) {
+    if (e.code === "scan_stale" && health === mine) {
+      toast(t("jobs.stale_rescan"), "info");
+      await scanHealth();
+      return;
+    }
+    handleError(e);
+  } finally {
+    setBusy(btn, false, { restore: false });
+  }
+}
+
+/** Tick the games of a section in the list, then scrape them, edit them in bulk or just show them. */
+async function healthGames(kind, act) {
+  const rows = healthPicked(kind);
+  if (!rows.length) { toast(t("health.nothing_ticked"), "info"); return; }
+  const paths = new Set(rows.map(r => r.key));
+  selection.clear();
+  games.forEach(g => { if (paths.has(g.path)) selection.add(g.path); });
+  selectionChanged();
+  closeHealth();
+  if (act === "scrape") await openBatch(true);
+  else if (act === "bulk") openBulk("set");
+  else toast(t("health.selected_n", { n: fmtCount(selection.size) }), "info");
+}
+
+async function healthOpenGame(path) {
+  const listIndex = games.findIndex(g => g.path === path);
+  if (listIndex < 0) { toast(t("health.game_gone"), "warning"); return; }
+  if (!(await confirmLeaveEditor())) return;
+  closeHealth();
+  selectGame(listIndex);
+}
+
+/* Quarantine: batches of media set aside, put back or emptied. */
+async function showHealthQuarantine() {
+  const body = document.getElementById("health-body");
+  health.view = "quarantine";
+  body.innerHTML = busyHtml(t("common.loading"), "bulk-empty");
+  try {
+    const d = await apiFetch("/api/health/quarantine");
+    if (!health || health.view !== "quarantine") return;
+    renderHealthQuarantine(d);
+  } catch (e) {
+    handleError(e);
+  }
+}
+function renderHealthQuarantine(d) {
+  const body = document.getElementById("health-body");
+  const back = `<button type="button" class="btn btn-sm btn-ghost" data-health-act="back">${icon("arrow-back-up")}<span>${escapeHtml(t("health.back"))}</span></button>`;
+  let html = `<div class="health-q-head">${back}<p class="rc-desc">${escapeHtml(t("health.quarantine_desc"))} <code>${escapeHtml(d.root)}</code></p></div>`;
+  if (!d.batches.length) html += `<p class="bulk-empty">${escapeHtml(t("health.quarantine_empty"))}</p>`;
+  html += d.batches.map(b => `<section class="rc-section health-batch" data-batch="${escapeHtml(b.id)}">` +
+    `<div class="health-head"><span class="rc-head">${icon("archive")}<span class="rc-title">${escapeHtml(b.created ? new Date(b.created).toLocaleString(currentLocale || "fr") : b.id)}</span>` +
+    `<span class="rc-count">${escapeHtml(t("health.batch_files", { n: fmtCount(b.count), size: fmtSize(b.bytes) }))}</span></span>` +
+    `<div class="health-actions"><button type="button" class="btn btn-sm btn-accent" data-health-restore="${escapeHtml(b.id)}">${icon("arrow-back-up")}<span>${escapeHtml(t("health.restore"))}</span></button>` +
+    `<button type="button" class="btn btn-sm btn-danger" data-health-purge="${escapeHtml(b.id)}">${icon("trash")}<span>${escapeHtml(t("health.purge"))}</span></button></div></div>` +
+    `<div class="rc-list">${b.files.map(f => `<div class="rc-row health-row no-tick"><span class="rc-name">${escapeHtml(f.split("/").pop())}</span><code class="rc-path">${escapeHtml(f)}</code><span></span><span></span></div>`).join("")}` +
+    (b.count > b.files.length ? `<p class="rc-more">${escapeHtml(t("romcheck.more", { n: fmtCount(b.count - b.files.length) }))}</p>` : "") +
+    `</div></section>`).join("");
+  body.innerHTML = html;
+}
+async function healthBatch(act, id, btn) {
+  if (act === "purge") {
+    const ok = await askConfirm({ title: t("health.purge_title"), bodyHtml: `<p>${escapeHtml(t("health.purge_body"))}</p>`,
+      showBackup: false, okLabel: t("health.purge") });
+    if (!ok.confirmed) return;
+  }
+  setBusy(btn, true);
+  try {
+    const d = await apiFetch(`/api/health/quarantine/${act}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
+    });
+    if (act === "restore") {
+      toast(t("health.restored", { n: d.restored }) + (d.conflicts.length ? " · " + t("health.restore_conflicts", { n: d.conflicts.length }) : ""),
+        d.conflicts.length ? "warning" : "success");
+    } else {
+      toast(t("health.purged", { n: d.deleted }));
+    }
+    if (!health) return;
+    if (d.batches.length) renderHealthQuarantine({ root: (health.report.quarantine || {}).root || "", batches: d.batches });
+    health.view = "report";
+    await scanHealth();
+    if (health && d.batches.length) await showHealthQuarantine();
+  } catch (e) {
+    handleError(e);
+  } finally {
+    setBusy(btn, false, { restore: false });
+  }
+}
+
+/** Plain-text report, saved as a file (Downloads folder). */
+function exportHealth() {
+  if (!health || !health.report) return;
+  const r = health.report;
+  const lines = [
+    t("health.title") + " — Gamelist Media Editor",
+    labelValue(t("romcheck.report_gamelist"), window.__gmeXmlPath || r.base_dir),
+    labelValue(t("romcheck.report_date"), new Date().toLocaleString(currentLocale || "fr")),
+    "",
+  ];
+  healthSections().forEach(s => {
+    if (!s.rows.length) return;
+    lines.push(`${s.title} (${s.rows.length})`);
+    s.rows.forEach(row => lines.push(`  ${row.path}` + (row.name && row.name !== row.path ? `  —  ${row.name}` : "") +
+      (row.meta ? `  (${row.meta})` : "")));
+    lines.push("");
+  });
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  const system = (currentSystem && currentSystem.folder) || "gamelist";
+  a.href = URL.createObjectURL(blob);
+  a.download = `health-check-${system}-${new Date().toISOString().slice(0, 10)}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+document.getElementById("btn-health").addEventListener("click", () => openHealth());
+document.getElementById("health-close").addEventListener("click", closeHealth);
+document.getElementById("health-cancel").addEventListener("click", closeHealth);
+document.getElementById("health-rescan").addEventListener("click", () => { if (health) { health.view = "report"; scanHealth(); } });
+document.getElementById("health-export").addEventListener("click", exportHealth);
+document.getElementById("health-quarantine").addEventListener("click", () => { if (health && health.report) showHealthQuarantine(); });
+document.getElementById("health-stats").addEventListener("click", e => {
+  const card = e.target.closest("[data-health-cat]");
+  if (!card || !health || !health.report) return;
+  health.cat = card.dataset.healthCat;
+  health.view = "report";
+  renderHealth();
+  const again = document.querySelector(`[data-health-cat="${health.cat}"]`);
+  if (again) again.focus();
+});
+document.getElementById("health-filters").addEventListener("input", e => {
+  if (e.target.id !== "health-search" || !health) return;
+  health.query = e.target.value.trim().toLowerCase();
+  renderHealthBody(healthSections());
+});
+document.getElementById("health-filters").addEventListener("change", e => {
+  if (!health) return;
+  const m = e.target.dataset.healthMedia, k = e.target.dataset.healthMeta;
+  if (!m && !k) return;
+  const set = m ? health.mediaKeys : health.metaKeys;
+  const key = m || k;
+  if (e.target.checked) set.add(key); else set.delete(key);
+  const kind = m ? "missing" : "meta";
+  const s = healthSections().find(x => x.kind === kind);
+  health.selected[kind] = new Set(s.rows.map(r => r.key));
+  renderHealth();
+  const again = document.querySelector(m ? `[data-health-media="${key}"]` : `[data-health-meta="${key}"]`);
+  if (again) again.focus();
+});
+document.getElementById("health-body").addEventListener("change", e => {
+  if (!health) return;
+  if (e.target.name === "health-mode") {
+    health.mode = e.target.value;
+    renderHealthBody(healthSections());
+    const again = document.querySelector(`input[name="health-mode"][value="${health.mode}"]`);
+    if (again) again.focus();
+    return;
+  }
+  const all = e.target.dataset.healthAll, row = e.target.dataset.healthRow;
+  if (all) {
+    const s = healthSections().find(x => x.kind === all);
+    const set = health.selected[all];
+    s.rows.forEach(r => { if (e.target.checked) set.add(r.key); else set.delete(r.key); });
+  } else if (row) {
+    const set = health.selected[row];
+    if (e.target.checked) set.add(e.target.value); else set.delete(e.target.value);
+  } else return;
+  const kind = all || row;
+  const focusSel = all ? `[data-health-all="${kind}"]` : `[data-health-row="${kind}"][value="${CSS.escape(e.target.value)}"]`;
+  renderHealthBody(healthSections());
+  const again = document.querySelector(focusSel);
+  if (again) again.focus();
+});
+document.getElementById("health-body").addEventListener("click", e => {
+  if (!health) return;
+  const open = e.target.closest("[data-health-open]");
+  if (open) { healthOpenGame(open.dataset.healthOpen); return; }
+  const restore = e.target.closest("[data-health-restore]");
+  if (restore) { healthBatch("restore", restore.dataset.healthRestore, restore); return; }
+  const purge = e.target.closest("[data-health-purge]");
+  if (purge) { healthBatch("purge", purge.dataset.healthPurge, purge); return; }
+  const act = e.target.closest("[data-health-act]");
+  if (!act) return;
+  const what = act.dataset.healthAct;
+  const kind = act.closest(".health-section") ? act.closest(".health-section").dataset.kind : null;
+  if (what === "back") { health.view = "report"; renderHealth(); return; }
+  if (["scrape", "bulk", "select"].includes(what)) { healthGames(act.dataset.healthKind, what); return; }
+  healthApply(kind, act);
+});
+document.getElementById("health-modal").addEventListener("click", e => {
+  if (e.target.id === "health-modal") closeHealth();
+});
+/* The media / info pickers are pop-overs: they close when the focus or a click goes elsewhere. */
+function closeHealthPickers(target) {
+  document.querySelectorAll("#health-filters details[open]").forEach(d => { if (!d.contains(target)) d.open = false; });
+}
+document.getElementById("health-modal").addEventListener("pointerdown", e => closeHealthPickers(e.target));
+document.getElementById("health-modal").addEventListener("focusin", e => closeHealthPickers(e.target));
 
 /* --- Batch scrape (Actions › Scrape in batch, or the selection bar) ----------
  * The ticked games, else the games shown in the list, one after the other with
@@ -6523,6 +7026,7 @@ function ovTotalsHtml(systems) {
     card("movie", t("fields.video", null, "video"), fmtCount(media("video")), pct(media("video"))) +
     card("alert-triangle", t("overview.col_roms_missing"), fmtCount(sum("roms_missing")), "", sum("roms_missing") > 0) +
     card("file", t("overview.col_roms_unlisted"), fmtCount(sum("roms_unlisted")), "", false) +
+    card("trash", t("health.cat_orphans"), fmtCount(sum("orphans")), sum("orphan_bytes") ? fmtSize(sum("orphan_bytes")) : "", sum("orphans") > 0) +
     `</div>`;
 }
 function ovHeader(key, label, title) {
@@ -6539,7 +7043,9 @@ function ovRowHtml(s, fields, current) {
   if (s.xml) {
     first = `<button type="button" class="ov-open" data-ov-open="${escapeHtml(s.xml)}" title="${escapeHtml(t("overview.open_title", { system: s.label }))}">${name}</button>` +
       (s.profile === "esde" ? `<span class="ov-chip is-esde" title="${escapeHtml(t("esde.chip_title"))}">ES-DE</span>` : "") +
-      (isCurrent ? `<span class="ov-chip is-current">${escapeHtml(t("overview.current"))}</span>` : "");
+      (isCurrent ? `<span class="ov-chip is-current">${escapeHtml(t("overview.current"))}</span>` : "") +
+      (s.error ? "" : `<button type="button" class="btn btn-icon btn-sm ov-health" data-ov-health="${escapeHtml(s.xml)}"` +
+        ` title="${escapeHtml(t("health.ov_title", { system: s.label }))}" aria-label="${escapeHtml(t("health.ov_title", { system: s.label }))}">${icon("activity-heartbeat")}</button>`);
   } else {
     first = `<span class="ov-open is-static">${name}</span>`;
   }
@@ -6549,13 +7055,13 @@ function ovRowHtml(s, fields, current) {
     ` aria-label="${escapeHtml(t("multibatch.pick", { system: s.label }))}" />` : ""}</td>`;
   if (!s.xml) {
     return `<tr class="is-no-xml">${pick}<td class="ov-system">${first}</td>` +
-      `<td colspan="${3 + OV_MEDIA.length + OV_META.length}" class="ov-note"><span class="ov-chip">${escapeHtml(t("overview.no_gamelist"))}</span>` +
+      `<td colspan="${4 + OV_MEDIA.length + OV_META.length}" class="ov-note"><span class="ov-chip">${escapeHtml(t("overview.no_gamelist"))}</span>` +
       `<span>${escapeHtml(t("overview.roms_count", { n: fmtCount(s.roms_unlisted || 0) }))}</span>` +
       (s.roms_unlisted ? `<button type="button" class="btn btn-sm" data-ov-create="${escapeHtml(s.path)}" title="${escapeHtml(t("overview.create_title"))}">${icon("folder-plus")}<span>${escapeHtml(t("overview.create"))}</span></button>` : "") +
       `</td></tr>`;
   }
   if (s.error) {
-    return `<tr class="is-error">${pick}<td class="ov-system">${first}</td><td colspan="${3 + OV_MEDIA.length + OV_META.length}" class="ov-note">` +
+    return `<tr class="is-error">${pick}<td class="ov-system">${first}</td><td colspan="${4 + OV_MEDIA.length + OV_META.length}" class="ov-note">` +
       `<span class="ov-chip is-error" title="${escapeHtml(s.error_detail || "")}">${icon("alert-circle")}${escapeHtml(t("overview." + s.error))}</span></td></tr>`;
   }
   const num = (n, warn) => `<td class="ov-num${warn && n ? " is-warn" : ""}">${n ? fmtCount(n) : `<span class="ov-zero">0</span>`}</td>`;
@@ -6571,7 +7077,8 @@ function ovRowHtml(s, fields, current) {
   }).join("");
   const meta = OV_META.map(([k]) => `<td class="ov-num">${s.meta_missing[k] ? fmtCount(s.meta_missing[k]) : `<span class="ov-zero">0</span>`}</td>`).join("");
   const cls = [isCurrent ? "is-current" : "", picked ? "is-picked" : ""].filter(Boolean).join(" ");
-  return `<tr${cls ? ` class="${cls}"` : ""}>${pick}<td class="ov-system">${first}</td>${num(s.games)}${num(s.roms_missing, true)}${num(s.roms_unlisted)}${media}${meta}</tr>`;
+  return `<tr${cls ? ` class="${cls}"` : ""}>${pick}<td class="ov-system">${first}</td>${num(s.games)}${num(s.roms_missing, true)}${num(s.roms_unlisted)}${media}${meta}` +
+    `<td class="ov-num${s.orphans ? " is-warn" : ""}" title="${escapeHtml(s.orphan_bytes ? fmtSize(s.orphan_bytes) : "")}">${s.orphans ? fmtCount(s.orphans) : `<span class="ov-zero">0</span>`}</td></tr>`;
 }
 function renderOverview() {
   const d = overview.data;
@@ -6610,6 +7117,7 @@ function renderOverview() {
     ovHeader("roms_unlisted", t("overview.col_roms_unlisted"), t("overview.col_roms_unlisted_title")) +
     fields.map(f => ovHeader("media:" + f.key, f.label, t("overview.col_media_title", { media: f.label }))).join("") +
     OV_META.map(([k, label]) => ovHeader("meta:" + k, t(label))).join("") +
+    ovHeader("orphans", t("health.cat_orphans"), t("health.col_orphans_title")) +
     `</tr></thead><tbody>${ovSorted(systems).map(s => ovRowHtml(s, fields, current)).join("")}</tbody></table></div>`;
   body.innerHTML = html;
   const wrap = body.querySelector(".overview-table-wrap");
@@ -6681,6 +7189,15 @@ async function openSystem(xml, trigger) {
     setBusy(trigger, false);
   }
 }
+/** Overview › a system's health check: open its gamelist (if needed), then the check. */
+async function openSystemHealth(xml, trigger) {
+  if (!window.__gmeXmlPath || recentKey(window.__gmeXmlPath) !== recentKey(xml)) {
+    await openSystem(xml, trigger);
+    if (!window.__gmeXmlPath || recentKey(window.__gmeXmlPath) !== recentKey(xml)) return;
+  }
+  closeOverview();
+  openHealth();
+}
 async function refreshSystemsSwitcher() {
   try {
     const d = await apiFetch("/api/overview/systems");
@@ -6725,6 +7242,8 @@ document.getElementById("overview-modal").addEventListener("click", e => {
     if (again) again.focus();
     return;
   }
+  const healthBtn = e.target.closest("[data-ov-health]");
+  if (healthBtn) { openSystemHealth(healthBtn.dataset.ovHealth, healthBtn); return; }
   const open = e.target.closest("[data-ov-open]");
   if (open) { openSystem(open.dataset.ovOpen, open); return; }
   const create = e.target.closest("[data-ov-create]");

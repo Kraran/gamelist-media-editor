@@ -22,6 +22,7 @@ Dans **Gamelist…**, va dans ton dossier `roms` (RetroBat `roms`, Batocera `/us
 - Clic sur un système : il s’ouvre dans l’éditeur (les modifications non enregistrées sont demandées avant). La flèche ▾ à côté du nom du système passe à un autre système ou revient à la vue d’ensemble
 - Un dossier sans gamelist propose **Créer un gamelist…** ; un `gamelist.xml` illisible est signalé
 - L’analyse tourne en arrière-plan (barre de progression, **Arrêter**) et reste en mémoire tant que le gamelist et les dossiers de médias ne changent pas ; **Actualiser** relit tout
+- Colonne **Médias inutilisés** : fichiers des dossiers de médias qu’aucun jeu n’utilise (les fichiers à relier ne comptent pas) ; le bouton à côté du nom d’un système l’ouvre directement dans le **Contrôle de santé**
 - Lecture seule : l’analyse n’écrit rien
 
 ### Actions sur plusieurs systèmes
@@ -131,6 +132,7 @@ Elle sert au compteur de la liste (`3/4`), au filtre **Média requis manquant** 
 
 Pour tout le gamelist :
 
+- **Contrôle de santé** : un bilan du gamelist en un écran, voir [Contrôle de santé](#contrôle-de-santé)
 - **Scraper par lot** : les jeux cochés dans la liste, sinon tous ceux affichés ; voir [Scrapers](Scrapers#scraper-par-lot)
 - **Modifier en masse** (aussi le crayon de la barre de sélection) : sur les jeux cochés, affichés ou tous, avec un **aperçu** avant → après obligatoire, une sauvegarde datée avant d’appliquer et **Annuler** dans la notification :
   - *Champ* : une valeur pour genre, développeur, éditeur, date, note, joueurs, langue, région, famille, système arcade, favori / caché / enfant
@@ -158,6 +160,20 @@ Pour tout le gamelist :
 
   **Nettoyer** met les fichiers cochés à la **Corbeille** (récupérables ; décoche l’option pour les supprimer définitivement) et retire les balises cassées cochées (sauvegarde `.bak` avant). Un fichier utilisé par n’importe quelle balise d’un jeu n’est jamais proposé. Si plus de la moitié des médias semblent inutilisés (dossier partagé avec un autre gamelist ?), rien n’est coché.
 - **Remplir les systèmes arcade** depuis un dump MAME `mame.xml` (`mame.exe -listxml`) ; les jeux qui ont déjà une valeur sont laissés tels quels
+
+## Contrôle de santé
+
+*Actions › Contrôle de santé* (ou le bouton d’un système dans la vue multi-systèmes) analyse le gamelist ouvert en arrière-plan (barre de progression, **Arrêter**) et regroupe ce que *Vérifier les ROMs* et *Vérifier les médias* trouvent, plus les infos manquantes :
+
+- **Médias à relier** : le fichier existe à l’emplacement habituel (`images/<rom>-image.png`, `-thumb`, `-marquee`, `videos/<rom>-video.mp4`, `manuals/<rom>-manual.pdf`, ou `downloaded_images/<rom>-boxart.png`… de RetroBat) mais la balise est vide ou cassée. **Relier** écrit la balise ; un fichier déjà utilisé par une autre balise n’est jamais proposé
+- **Médias manquants** : jeux sans fichier pour les types de médias choisis (bouton *Médias contrôlés* ; par défaut les médias requis du système). **Scraper** ouvre le scraping par lot sur ces jeux, **Modifier en masse** le *Modifier en masse*, **Cocher dans la liste** les coche dans la liste
+- **Chemins cassés** : balises vers un fichier absent (**Retirer les balises**, aucun fichier touché), **entrées sans ROM** (**Retirer du gamelist**, ou *Ouvrir* le jeu) et médias **hors du dossier** (chemin absolu, `..`, autre lecteur : à vérifier)
+- **Médias inutilisés** : fichiers des dossiers de médias qu’aucune balise n’utilise. Par défaut ils vont en **quarantaine** : déplacés dans `.gme-trash` (dans le dossier du gamelist, ou de `downloaded_media` pour ES-DE), avec leurs sous-dossiers. Le bouton **Quarantaine** du bas liste les lots : **Restaurer** remet chaque fichier à sa place (un fichier revenu entre-temps n’est pas écrasé), **Vider** les supprime définitivement. Tu peux aussi choisir la **Corbeille** ou la **suppression définitive**
+- **Infos incomplètes** : jeux sans description, date, genre, développeur, éditeur, joueurs ou note (bouton *Infos contrôlées*), à scraper ou modifier en masse
+
+Des cartes en haut comptent chaque catégorie et filtrent la liste ; la recherche filtre par nom ou chemin. Chaque correction demande une confirmation qui liste ce qui change, fait une **sauvegarde datée**, s’enregistre de façon sûre et s’annule avec ↶ (*Annuler / Rétablir*) ; Batocera recharge ses gamelists comme pour un enregistrement normal. Si le gamelist a changé depuis l’analyse, GME demande d’analyser à nouveau. **Exporter le rapport** l’enregistre en texte.
+
+ES-DE : les médias sont trouvés par le nom de la ROM, il n’y a donc ni lien à relier ni balise cassée ; les médias manquants, inutilisés et les infos sont contrôlés.
 
 ## Réglages (roue dentée)
 

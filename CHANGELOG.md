@@ -4,6 +4,16 @@ All notable changes to Gamelist Media Editor are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Health check** (`gme/health.py`, *Actions › Health check*): one background scan (progress bar, *Stop*) that combines Check ROMs and Check media with relink candidates and incomplete info. Categories: media to relink (a free file at the usual place: `images/<rom>-image.png`, `-thumb`, `-marquee`, `videos/<rom>-video.mp4`, `manuals/<rom>-manual.pdf`, RetroBat's `downloaded_images/<rom>-boxart.png`…; case-insensitive extensions), missing media for chosen types (default: the system's required media), broken links, entries without a ROM, media outside the gamelist folder (absolute, drive letter, UNC, `..`), unused media, and games missing chosen info fields. Count cards filter, a search box narrows, the report exports as text. Fixes are confirmed with the list of changes and go through the usual save (dated backup, atomic write, one undo step labelled *Health check*, network mode and Batocera reload); a gamelist changed since the scan asks for a new scan. Incomplete games can be ticked in the list, batch-scraped or bulk-edited.
+- **Quarantine for unused media** (default): files move to `.gme-trash/<date>/` next to the gamelist (`downloaded_media` for ES-DE), sub-folders kept, with a `manifest.json`; hidden on Windows, skipped by every scan. *Quarantine* lists the batches: *Restore* puts each file back (never over a file that came back), *Empty* deletes them. The Recycle Bin and permanent deletion remain available.
+- **Multi-system overview**: *Unused media* column and total (files waiting to be relinked are not counted), and a health check button per system.
+
+### Changed
+
+- Check media also looks in RetroBat's `downloaded_images` / `downloaded_videos` folders and ignores dot files and folders.
+
 ## [1.8.0] - 2026-11-28
 
 Multi-level undo/redo, background scans with a progress bar and Stop, automatic updates of the Windows .exe (SHA-256 verified), and a 45-second demo in the README. Release notes: [docs/release-notes/RELEASE_NOTES_v1.8.0.md](docs/release-notes/RELEASE_NOTES_v1.8.0.md).

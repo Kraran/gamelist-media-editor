@@ -13,6 +13,7 @@ from gme.history import bp as history_bp
 from gme.jobs import bp as jobs_bp
 from gme.paths import resource_path
 from gme.mediacheck import bp as mediacheck_bp
+from gme.health import bp as health_bp
 from gme.newgamelist import bp as newgamelist_bp
 from gme.overview import bp as overview_bp
 from gme.multibatch import bp as multibatch_bp
@@ -51,5 +52,5 @@ app.after_request(history.add_revision_header)
 app.teardown_request(security.end_gamelist_request)
 app.teardown_request(history.finish)   # the request's writes become one undo step
 
-for blueprint in (editor_bp, gamedelete_bp, ss_bp, adb_bp, steam_bp, thumbs_bp, remote_cache_bp, recent_bp, romcheck_bp, mediacheck_bp, settings_bp, backups_bp, batch_bp, bulk_bp, stats_bp, dattool_bp, newgamelist_bp, imageedit_bp, solidimages_bp, overview_bp, multibatch_bp, sources_bp, network_bp, history_bp, jobs_bp, updater_bp):
+for blueprint in (editor_bp, gamedelete_bp, ss_bp, adb_bp, steam_bp, thumbs_bp, remote_cache_bp, recent_bp, romcheck_bp, mediacheck_bp, health_bp, settings_bp, backups_bp, batch_bp, bulk_bp, stats_bp, dattool_bp, newgamelist_bp, imageedit_bp, solidimages_bp, overview_bp, multibatch_bp, sources_bp, network_bp, history_bp, jobs_bp, updater_bp):
     app.register_blueprint(blueprint)
