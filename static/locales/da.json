@@ -1346,7 +1346,7 @@
     "do_remove": "Fjern fra gamelist ({n})",
     "do_orphans_quarantine": "Sæt i karantæne ({n})",
     "do_orphans_trash": "Til papirkurven ({n})",
-    "do_orphans_delete": "Slet ({n})",
+    "do_orphans_delete": "Slet permanent ({n})",
     "do_scrape": "Scrap ({n})",
     "do_bulk": "Masseredigér",
     "do_select": "Markér i listen",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "{n} efterladt i karantæne (en fil med samme navn findes)",
     "purged": "{n} fil(er) slettet permanent",
     "ov_title": "Sundhedstjek: {system}",
-    "col_orphans_title": "Filer i mediemapperne, som intet spil bruger"
+    "col_orphans_title": "Filer i mediemapperne, som intet spil bruger",
+    "confirm_orphans_delete_warn": "Denne handling kan ikke fortrydes: {n} fil(er) ({size}) slettes permanent. Du kan ikke gendanne dem fra GME.",
+    "return_btn": "Tilbage til sundhedstjekket",
+    "cached_at": "Analyseret kl. {time}",
+    "maybe_stale": "Gamelisten kan have ændret sig siden denne analyse. Rettelser vil bede dig analysere igen."
   }
 }

@@ -1346,7 +1346,7 @@
     "do_remove": "Gamelist'ten kaldır ({n})",
     "do_orphans_quarantine": "Karantinaya al ({n})",
     "do_orphans_trash": "Geri Dönüşüm Kutusu'na ({n})",
-    "do_orphans_delete": "Sil ({n})",
+    "do_orphans_delete": "Kalıcı olarak sil ({n})",
     "do_scrape": "Kazı ({n})",
     "do_bulk": "Toplu düzenle",
     "do_select": "Listede işaretle",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "{n} dosya karantinada bırakıldı (aynı adlı bir dosya var)",
     "purged": "{n} dosya kalıcı olarak silindi",
     "ov_title": "Sağlık denetimi: {system}",
-    "col_orphans_title": "Medya klasörlerinde hiçbir oyunun kullanmadığı dosyalar"
+    "col_orphans_title": "Medya klasörlerinde hiçbir oyunun kullanmadığı dosyalar",
+    "confirm_orphans_delete_warn": "Bu işlem geri alınamaz: {n} dosya ({size}) kalıcı olarak silinecek. Bunları GME'den geri yükleyemezsin.",
+    "return_btn": "Sağlık kontrolüne dön",
+    "cached_at": "{time} tarihinde tarandı",
+    "maybe_stale": "Gamelist bu taramadan sonra değişmiş olabilir. Düzeltmeler yeniden tarama isteyecektir."
   }
 }

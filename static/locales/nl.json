@@ -1346,7 +1346,7 @@
     "do_remove": "Uit de gamelist verwijderen ({n})",
     "do_orphans_quarantine": "In quarantaine ({n})",
     "do_orphans_trash": "Naar de Prullenbak ({n})",
-    "do_orphans_delete": "Verwijderen ({n})",
+    "do_orphans_delete": "Definitief verwijderen ({n})",
     "do_scrape": "Scrapen ({n})",
     "do_bulk": "Bulkbewerking",
     "do_select": "Aanvinken in de lijst",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "{n} in quarantaine gelaten (er bestaat een bestand met dezelfde naam)",
     "purged": "{n} bestand(en) definitief verwijderd",
     "ov_title": "Gezondheidscontrole: {system}",
-    "col_orphans_title": "Bestanden in de mediamappen die geen enkel spel gebruikt"
+    "col_orphans_title": "Bestanden in de mediamappen die geen enkel spel gebruikt",
+    "confirm_orphans_delete_warn": "Dit kan niet ongedaan worden gemaakt: {n} bestand(en) ({size}) worden definitief verwijderd. Je kunt ze niet vanuit GME terugzetten.",
+    "return_btn": "Terug naar de gezondheidscheck",
+    "cached_at": "Geanalyseerd om {time}",
+    "maybe_stale": "De gamelist is mogelijk gewijzigd sinds deze analyse. Correcties vragen dan om opnieuw te analyseren."
   }
 }

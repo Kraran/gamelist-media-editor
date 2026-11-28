@@ -2135,6 +2135,54 @@ th[aria-sort="ascending"] .ov-sort, th[aria-sort="descending"] .ov-sort { color:
 .health-confirm-list { margin: 0 0 var(--s2); padding-left: var(--s4); max-height: 200px; overflow: auto; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .health-footnote { margin-right: auto; }
 .ov-health { margin-left: 4px; width: 26px; height: 26px; }
+.health-stale {
+  display: flex; align-items: flex-start; gap: var(--s2);
+  margin: 0 0 var(--s3); padding: var(--s2) var(--s3);
+  border: 1px solid var(--warn-line, var(--warn));
+  border-radius: var(--r-control);
+  background: var(--warn-soft, color-mix(in srgb, var(--warn) 16%, var(--surface)));
+  color: var(--text); font-size: var(--fs-sm);
+}
+.health-stale[hidden] { display: none; }
+.health-stale .icon { margin-top: 1px; color: var(--warn); flex: none; }
+.health-return {
+  position: fixed; z-index: 45; bottom: 44px;
+  left: calc(clamp(var(--w-list-min), var(--w-list-cur), max(var(--w-list-min), calc(100% - var(--w-content-min)))) + var(--s4));
+  box-shadow: var(--shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.35));
+}
+@media (max-width: 760px) {
+  .health-return { left: var(--s4); }
+}
+.health-return[hidden] { display: none; }
+#confirm-modal .modal:has(.health-confirm-modes) { width: min(520px, 100%); }
+.health-confirm-modes {
+  display: flex; flex-direction: column; gap: var(--s2);
+  margin: var(--s3) 0 var(--s2); padding: 0; border: 0;
+}
+.health-confirm-mode {
+  display: flex; align-items: flex-start; gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  cursor: pointer;
+}
+.health-confirm-mode.is-active { border-color: var(--accent-text); background: var(--accent-soft); }
+.health-confirm-mode.is-danger.is-active { border-color: var(--danger); background: var(--danger-soft, color-mix(in srgb, var(--danger) 14%, var(--surface))); }
+.health-confirm-mode input { margin-top: 4px; flex: none; }
+.health-confirm-mode strong { display: block; font-size: var(--fs-sm); }
+.health-confirm-mode-note { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--fs-xs); }
+.health-confirm-delete-warn {
+  display: flex; align-items: flex-start; gap: var(--s2);
+  margin: 0; padding: var(--s2) var(--s3);
+  border: 1px solid var(--danger);
+  border-radius: var(--r-control);
+  background: var(--danger-soft, color-mix(in srgb, var(--danger) 14%, var(--surface)));
+  color: var(--text); font-size: var(--fs-sm);
+}
+.health-confirm-delete-warn[hidden] { display: none; }
+.health-confirm-delete-warn .icon { margin-top: 1px; color: var(--danger); flex: none; }
+.health-mode label:has(input[value="delete"]) { color: var(--danger); }
 @media (max-width: 760px) {
   .health-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .health-row, .health-row.has-thumb { grid-template-columns: 16px minmax(0, 1fr) auto; }

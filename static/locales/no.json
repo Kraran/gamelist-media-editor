@@ -1346,7 +1346,7 @@
     "do_remove": "Fjern fra gamelist ({n})",
     "do_orphans_quarantine": "Sett i karantene ({n})",
     "do_orphans_trash": "Til papirkurven ({n})",
-    "do_orphans_delete": "Slett ({n})",
+    "do_orphans_delete": "Slett permanent ({n})",
     "do_scrape": "Skrap ({n})",
     "do_bulk": "Masseredigering",
     "do_select": "Merk i listen",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "{n} igjen i karantene (en fil med samme navn finnes)",
     "purged": "{n} fil(er) slettet permanent",
     "ov_title": "Helsesjekk: {system}",
-    "col_orphans_title": "Filer i mediemappene som ingen spill bruker"
+    "col_orphans_title": "Filer i mediemappene som ingen spill bruker",
+    "confirm_orphans_delete_warn": "Denne handlingen kan ikke angres: {n} fil(er) ({size}) slettes permanent. Du kan ikke gjenopprette dem fra GME.",
+    "return_btn": "Tilbake til helsesjekken",
+    "cached_at": "Analysert {time}",
+    "maybe_stale": "Gamelisten kan ha endret seg siden denne analysen. Rettelser vil be deg analysere på nytt."
   }
 }

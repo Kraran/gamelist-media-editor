@@ -322,3 +322,43 @@ def test_retrobat_downloaded_images_folder(folder, client):
     assert found[("Charlie", "video")] == "./downloaded_images/charlie-video.MP4"
     assert "./downloaded_images/gone-mix.png" in [o["path"] for o in data["orphans"]]
     assert "downloaded_images" in data["media_folders"]
+
+
+def test_recheck_one_game_and_stale_job(folder, client):
+    job = client.post("/api/health/scan", headers=LOCAL).get_json()["job"]
+    job = jobs.wait(job["id"])
+    assert job.state == "done"
+    r = client.post("/api/health/recheck", headers=LOCAL,
+                    json={"path": "./charlie.zip", "job": job.id}).get_json()
+    assert r["stale"] is False and r["gone"] is False
+    assert r["game"]["name"] == "Charlie"
+    assert "desc" in r["game"]["missing_meta"]
+    assert any(x["tag"] == "thumbnail" and "charlie-thumb" in x["value"].lower() for x in r["game"]["relink"])
+    # Save a description: the job is stale, the game is no longer missing desc
+    tree = xml_store.load_xml()
+    charlie = next(g for g in tree.getroot().findall("game") if (g.findtext("path") or "") == "./charlie.zip")
+    from lxml import etree as ET
+    ET.SubElement(charlie, "desc").text = "Now complete"
+    xml_store.save_xml(tree)
+    r2 = client.post("/api/health/recheck", headers=LOCAL,
+                     json={"path": "./charlie.zip", "job": job.id}).get_json()
+    assert r2["stale"] is True
+    assert "desc" not in r2["game"]["missing_meta"]
+    assert any(x["tag"] == "thumbnail" for x in r2["game"]["relink"])
+    gone = client.post("/api/health/recheck", headers=LOCAL,
+                       json={"path": "./missing.zip", "job": job.id}).get_json()
+    assert gone["gone"] is True and gone["game"] is None
+    fresh = client.post("/api/health/recheck", headers=LOCAL, json={"job": job.id}).get_json()
+    assert fresh["stale"] is True and fresh["game"] is None and "quarantine" in fresh
+
+
+def test_inspect_game_matches_scan(folder):
+    data = health.scan()
+    one = health.inspect_game("./bravo.zip")
+    assert one["name"] == "Bravo"
+    assert {x["tag"] for x in one["relink"]} == {x["tag"] for x in data["relink"] if x["path"] == "./bravo.zip"}
+    assert {x["tag"] for x in one["broken"]} == {x["tag"] for x in data["broken"] if x["path"] == "./bravo.zip"}
+    assert one["roms_missing"] is None
+    ghost = health.inspect_game("./ghost.zip")
+    assert ghost["roms_missing"]["path"] == "./ghost.zip"
+    assert health.inspect_game("./nope.zip") is None

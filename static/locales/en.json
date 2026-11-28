@@ -1346,7 +1346,7 @@
     "do_remove": "Remove from the gamelist ({n})",
     "do_orphans_quarantine": "Quarantine ({n})",
     "do_orphans_trash": "Move to the Recycle Bin ({n})",
-    "do_orphans_delete": "Delete ({n})",
+    "do_orphans_delete": "Delete permanently ({n})",
     "do_scrape": "Scrape ({n})",
     "do_bulk": "Edit in bulk",
     "do_select": "Tick in the list",
@@ -1388,6 +1388,10 @@
     "restore_conflicts": "{n} left in quarantine (a file with the same name exists)",
     "purged": "{n} file(s) deleted permanently",
     "ov_title": "Health check: {system}",
-    "col_orphans_title": "Files of the media folders that no game uses"
+    "col_orphans_title": "Files of the media folders that no game uses",
+    "confirm_orphans_delete_warn": "This cannot be undone: {n} file(s) ({size}) will be deleted permanently. You will not be able to restore them from GME.",
+    "return_btn": "Back to the health check",
+    "cached_at": "Scanned at {time}",
+    "maybe_stale": "The gamelist may have changed since this scan. Fixes will ask you to scan again."
   }
 }

@@ -130,9 +130,12 @@ def test_filters_select_and_open(page, sick):
     page.click(".health-section[data-kind='meta'] [data-health-act='select']")
     page.wait_for_function("!document.getElementById('health-modal').classList.contains('open')")
     assert page.inner_text("#list-selection-count") == "1 coché(s)"
-    # Open a game from the report
+    # Open a game from the report (the last report is kept, with its search)
     open_health(page)
+    page.wait_for_function("document.getElementById('health-search').value === 'char'")
+    page.fill("#health-search", "")
     page.click("[data-health-cat='paths']")
+    page.wait_for_selector(".health-section[data-kind='roms'] [data-health-open='./ghost.zip']")
     page.click(".health-section[data-kind='roms'] [data-health-open='./ghost.zip']")
     page.wait_for_function("!document.getElementById('health-modal').classList.contains('open')")
     page.wait_for_function("document.getElementById('game-path').textContent === './ghost.zip'")
@@ -167,3 +170,70 @@ def test_from_the_overview(page, gamelist):
     page.wait_for_function("/nes[\\\\/]gamelist\\.xml$/.test(window.__gmeXmlPath)")
     assert card(page, "orphans") == "1"
     overview.reset()
+
+
+
+def test_confirm_offers_permanent_delete(page, sick):
+    page.reload()
+    page.wait_for_selector("#game-list .game-item")
+    open_health(page)
+    page.click("[data-health-cat='orphans']")
+    page.uncheck("[data-health-row='orphans'][value='./videos/old.mp4']")
+    page.click(".health-section[data-kind='orphans'] [data-health-act='orphans']")
+    page.wait_for_selector("#confirm-modal.open")
+    body = page.inner_text("#confirm-body")
+    assert "Mettre en quarantaine" in body and "Supprimer définitivement" in body
+    assert page.is_checked("input[name='health-confirm-mode'][value='quarantine']")
+    assert page.locator("#health-confirm-delete-warn").is_hidden()
+    page.check("input[name='health-confirm-mode'][value='delete']")
+    page.wait_for_function("!document.getElementById('health-confirm-delete-warn').hidden")
+    warn = page.inner_text("#health-confirm-delete-warn")
+    assert "irréversible" in warn and "1" in warn
+    assert "btn-danger" in page.get_attribute("#confirm-ok", "class")
+    assert "définitivement" in page.inner_text("#confirm-ok")
+    page.click("#confirm-ok")
+    rescanned(page, "orphans", 1)
+    assert not (sick / "images" / "old.png").exists()
+    assert (sick / "videos" / "old.mp4").exists()
+    assert not list((sick / ".gme-trash").glob("*/images/old.png"))
+
+
+def test_return_to_health_without_rescan(page, sick):
+    page.reload()
+    page.wait_for_selector("#game-list .game-item")
+    scans = {"n": 0}
+    page.on("request", lambda r: scans.__setitem__("n", scans["n"] + 1) if "/api/health/scan" in r.url else None)
+    open_health(page)
+    page.wait_for_selector("#health-stats .health-card")
+    assert scans["n"] == 1
+    page.click("[data-health-cat='paths']")
+    page.fill("#health-search", "ghost")
+    page.wait_for_function("document.querySelectorAll(\"[data-health-row='roms']\").length === 1")
+    page.click(".health-section[data-kind='roms'] [data-health-open='./ghost.zip']")
+    page.wait_for_function("!document.getElementById('health-modal').classList.contains('open')")
+    page.wait_for_function("document.getElementById('game-path').textContent === './ghost.zip'")
+    page.wait_for_selector("#health-return:not([hidden])")
+    assert "Retour au contrôle de santé" in page.inner_text("#health-return")
+    page.click("#health-return")
+    page.wait_for_selector("#health-modal.open #health-stats .health-card")
+    assert scans["n"] == 1
+    assert page.locator("#health-intro .busy-line").count() == 0
+    assert page.input_value("#health-search") == "ghost"
+    assert page.get_attribute("[data-health-cat='paths']", "aria-pressed") == "true"
+    assert "Analysé à" in page.inner_text("#health-cached-at")
+    page.click("#health-cancel")
+    page.wait_for_function("!document.getElementById('health-modal').classList.contains('open')")
+    # Reopening from the menu also uses the cache
+    open_health(page)
+    assert scans["n"] == 1
+    assert page.input_value("#health-search") == "ghost"
+    # Saving the open game marks the report as possibly stale and refreshes that game
+    page.click(".health-section[data-kind='roms'] [data-health-open='./ghost.zip']")
+    page.wait_for_function("!document.getElementById('health-modal').classList.contains('open')")
+    page.fill("#desc-textarea", "Updated from the editor")
+    page.click("#btn-save")
+    page.wait_for_function("document.getElementById('status').textContent.includes('Enregistr') || document.getElementById('toast').classList.contains('show')")
+    page.click("#health-return")
+    page.wait_for_selector("#health-modal.open #health-stale:not([hidden])")
+    assert "peut-être changé" in page.inner_text("#health-stale")
+    assert scans["n"] == 1
