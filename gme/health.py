@@ -174,15 +174,18 @@ def _name(game):
     return game.findtext("name", "") or os.path.basename(game.findtext("path", "") or "")
 
 
-def scan(tree=None, progress=None):
-    """The health report of the open gamelist (see the module docstring)."""
+def scan(tree=None, progress=None, with_roms=True):
+    """The health report of the open gamelist (see the module docstring).
+
+    ``with_roms=False`` skips the walk of the ROM folder (``roms_missing`` and
+    ``roms_unlisted`` stay empty): the disk-space cleanup only needs the media."""
     tree = tree if tree is not None else load_xml()
     tick = progress or (lambda *a: None)
     esde_mode = xml_store.PROFILE is not None
     fields = list(xml_store.media_fields())
 
     # Missing ROMs, ROM files not listed (folder walk): romcheck's own rules.
-    roms = romcheck.scan(tree, progress)
+    roms = romcheck.scan(tree, progress) if with_roms else {"missing": [], "unlisted": []}
     # Unused media and media tags to a missing file: mediacheck's own rules.
     media = mediacheck.scan(tree, progress)
 
@@ -386,9 +389,8 @@ def _move(src, dst):
         shutil.move(src, dst)
 
 
-def quarantine(fulls):
-    """Move the files ``fulls`` (under ``media_top()``) into a new batch: (id, moved, failed)."""
-    top = media_top()
+def new_batch():
+    """A new, empty batch folder in the quarantine: ``(batch id, folder)``."""
     root = trash_root()
     batch = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     folder = os.path.join(root, batch)
@@ -396,6 +398,19 @@ def quarantine(fulls):
     os.makedirs(folder, exist_ok=True)
     if new_root:
         _hide(root)
+    return batch, folder
+
+
+def write_manifest(folder, items, kind="quarantine"):
+    manifest = {"created": time.strftime("%Y-%m-%dT%H:%M:%S"), "gamelist": xml_store.XML_PATH,
+                "kind": kind, "items": items}
+    fsutil.atomic_write(os.path.join(folder, MANIFEST), json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
+
+
+def quarantine(fulls):
+    """Move the files ``fulls`` (under ``media_top()``) into a new batch: (id, moved, failed)."""
+    top = media_top()
+    batch, folder = new_batch()
     items, failed = [], []
     for full in fulls:
         rel = os.path.relpath(full, top)
@@ -409,12 +424,37 @@ def quarantine(fulls):
         except OSError as e:                   # locked, read-only share
             log.warning("Health check: could not set %s aside (%s)", full, e)
             failed.append(full)
-    manifest = {"created": time.strftime("%Y-%m-%dT%H:%M:%S"), "gamelist": xml_store.XML_PATH, "items": items}
-    fsutil.atomic_write(os.path.join(folder, MANIFEST), json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
+    write_manifest(folder, items)
     if not items:
         shutil.rmtree(folder, ignore_errors=True)
         batch = None
     return batch, items, failed
+
+
+def dispose(fulls, mode):
+    """Get rid of unused media files the way the user chose (health check and disk cleanup).
+
+    ``mode``: ``quarantine`` (a restorable batch), ``trash`` (Recycle Bin) or
+    ``delete`` (for good). Returns ``(done, failed, freed bytes, batch id)``;
+    ``failed`` are gamelist-style paths."""
+    done, failed, freed, batch = 0, [], 0, None
+    if fulls and mode == "quarantine":
+        batch, items, bad = quarantine(fulls)
+        return len(items), [xml_store.gamelist_value(f) for f in bad], sum(it["size"] for it in items), batch
+    for full in fulls:
+        try:
+            size = os.path.getsize(full)
+            if mode == "trash":
+                _trash(full)
+            else:
+                os.remove(full)
+                history.note_deleted()
+            done += 1
+            freed += size
+        except Exception as e:  # no Recycle Bin (network share), locked file
+            log.warning("Health check: could not delete %s (%s)", full, e)
+            failed.append(xml_store.gamelist_value(full))
+    return done, failed, freed, batch
 
 
 def _batch_dir(batch_id):
@@ -446,8 +486,11 @@ def batches():
         if not data:
             continue
         items = [it for it in data["items"] if isinstance(it, dict) and os.path.isfile(os.path.join(folder, it.get("path", "")))]
+        saved = sum(int(it.get("size") or 0) - int((it.get("optimized") or {}).get("size") or 0)
+                    for it in items if isinstance(it.get("optimized"), dict))
         out.append({"id": name, "created": data.get("created", ""), "count": len(items),
                     "bytes": sum(int(it.get("size") or 0) for it in items),
+                    "kind": data.get("kind") or "quarantine", "saved": saved,
                     "files": [it["path"] for it in items[:50]]})
     return out
 
@@ -458,14 +501,46 @@ def quarantine_summary():
             "bytes": sum(b["bytes"] for b in found)}
 
 
-def restore(batch_id):
-    """Put a batch back where it was; a file present again there is left aside."""
+def _restore_optimized(it, src, dst, top):
+    """Put back the original of a file the disk cleanup optimized. Returns True when restored.
+
+    The optimized file is replaced (same name) or removed (its extension had
+    changed), but only while it is still the one the cleanup wrote: a file
+    edited since stays, and the original is left in the batch."""
+    new = it["optimized"]
+    rel = str(new.get("path", ""))
+    parts = rel.replace("\\", "/").split("/")
+    if not rel or ".." in parts or os.path.isabs(rel):
+        return False
+    new_full = os.path.join(top, *parts)
+    if not _inside(top, new_full):
+        return False
+    same = os.path.normcase(os.path.normpath(new_full)) == os.path.normcase(os.path.normpath(dst))
+    if os.path.exists(new_full) and os.path.getsize(new_full) != int(new.get("size") or -1):
+        return False                         # changed since: not ours to overwrite
+    if same:
+        _move(src, dst)                      # replaces the optimized file
+        return True
+    if os.path.exists(dst):
+        return False
+    _move(src, dst)
+    if os.path.exists(new_full):
+        os.remove(new_full)
+    return True
+
+
+def restore_batch(batch_id):
+    """Put a batch back where it was; a file present again there is left aside.
+
+    A batch of the disk cleanup also puts the optimized files back, and the
+    gamelist paths that followed an extension change. Returns
+    ``(restored, conflicts, paths changed in the gamelist)``."""
     folder = _batch_dir(batch_id)
     data = _manifest(folder) if folder else None
     if not data:
         raise LookupError(batch_id)
     top = media_top()
-    restored, conflicts = 0, []
+    restored, conflicts, retags = 0, [], []
     for it in data["items"]:
         rel = str(it.get("path", "")) if isinstance(it, dict) else ""
         parts = rel.replace("\\", "/").split("/")
@@ -474,18 +549,68 @@ def restore(batch_id):
         src, dst = os.path.join(folder, *parts), os.path.join(top, *parts)
         if not os.path.isfile(src) or not _inside(top, dst):
             continue
-        if os.path.exists(dst):
-            conflicts.append(rel)
-            continue
         try:
-            _move(src, dst)
+            if isinstance(it.get("optimized"), dict):
+                if not _restore_optimized(it, src, dst, top):
+                    conflicts.append(rel)
+                    continue
+                retags.extend(it.get("retag") or [])
+            elif os.path.exists(dst):
+                conflicts.append(rel)
+                continue
+            else:
+                _move(src, dst)
             restored += 1
         except OSError as e:
             log.warning("Health check: could not restore %s (%s)", dst, e)
             conflicts.append(rel)
+    changed = apply_retags(retags, back=True, label="diskclean_restore") if retags else 0
     if not conflicts:
         shutil.rmtree(folder, ignore_errors=True)
+    return restored, conflicts, changed
+
+
+def restore(batch_id):
+    """``restore_batch`` without the gamelist count: ``(restored, conflicts)``."""
+    restored, conflicts, _changed = restore_batch(batch_id)
     return restored, conflicts
+
+
+def apply_retags(changes, back=False, label="diskclean"):
+    """Follow an extension change in the open gamelist: each change is ``{"old", "new"}``
+    (the gamelist values of the file before / after); with ``back`` the tags go from
+    new to old. Every tag of every game that points to the file gets the other
+    extension (its own spelling of the path stays). One dated backup, one undo step,
+    one write. Returns how many tags changed. ES-DE has no media tag to change."""
+    if xml_store.PROFILE is not None or not changes:
+        return 0
+    want = {}
+    for c in changes:
+        if isinstance(c, dict) and isinstance(c.get("old"), str) and isinstance(c.get("new"), str):
+            src, dst = (c["new"], c["old"]) if back else (c["old"], c["new"])
+            full = mediacheck._full(src)
+            if full:
+                want[mediacheck._key(full)] = os.path.splitext(dst.strip())[1]
+    with xml_store.operation_lock():
+        tree = load_xml()
+        todo = []
+        for game in tree.getroot().findall("game"):
+            for child in game:
+                if isinstance(child.tag, str) and child.tag not in mediacheck.NOT_FILES and child.text:
+                    full = mediacheck._full(child.text)
+                    if full and mediacheck._key(full) in want:
+                        todo.append((child, want[mediacheck._key(full)]))
+        if not todo:
+            return 0
+        try:
+            backup_xml()
+        except Exception as e:
+            log.warning("Disk cleanup: no backup before the path change (%s)", e)
+        history.label(label, n=len(todo))
+        for child, ext in todo:
+            child.text = os.path.splitext(child.text.rstrip())[0] + ext
+        save_xml(tree)
+        return len(todo)
 
 
 def purge(batch_id):
@@ -607,25 +732,7 @@ def api_health_apply():
         # Unused media: only files the reviewed scan lists
         fulls = [mediacheck._full(o["path"]) for o in report["orphans"] if o["path"] in want_orphans]
         fulls = [f for f in fulls if f and os.path.isfile(f)]
-        moved, failed, freed, batch = 0, [], 0, None
-        if fulls and mode == "quarantine":
-            batch, items, bad = quarantine(fulls)
-            moved, failed = len(items), [xml_store.gamelist_value(f) for f in bad]
-            freed = sum(it["size"] for it in items)
-        else:
-            for full in fulls:
-                try:
-                    size = os.path.getsize(full)
-                    if mode == "trash":
-                        _trash(full)
-                    else:
-                        os.remove(full)
-                        history.note_deleted()
-                    moved += 1
-                    freed += size
-                except Exception as e:  # no Recycle Bin (network share), locked file
-                    log.warning("Health check: could not delete %s (%s)", full, e)
-                    failed.append(xml_store.gamelist_value(full))
+        moved, failed, freed, batch = dispose(fulls, mode)
     return jsonify({
         "success": True, "relinked": relinked, "unlinked": unlinked, "removed": removed,
         "orphans": moved, "freed": freed, "failed": failed, "mode": mode, "batch": batch, "backup": backup,
@@ -669,10 +776,11 @@ def api_quarantine_restore():
     if err:
         return err
     try:
-        restored, conflicts = restore((request.get_json(silent=True) or {}).get("id"))
+        restored, conflicts, changed = restore_batch((request.get_json(silent=True) or {}).get("id"))
     except LookupError:
         return api_err(st("health.batch_missing"), 404, code="batch_missing")
-    return jsonify({"success": True, "restored": restored, "conflicts": conflicts, "batches": batches()})
+    return jsonify({"success": True, "restored": restored, "conflicts": conflicts, "batches": batches(),
+                    "gamelist_changed": bool(changed)})
 
 
 @bp.route("/api/health/quarantine/purge", methods=["POST"])

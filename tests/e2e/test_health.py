@@ -164,7 +164,7 @@ def test_from_the_overview(page, gamelist):
     page.wait_for_selector("#overview-modal.open #overview-table")
     page.wait_for_function("document.getElementById('overview-progress').hidden")
     row = "#overview-table tbody tr:has(.ov-name:text-is('Nintendo (NES)'))"
-    assert page.inner_text(f"{row} td:last-child").strip() == "1"            # one unused media
+    assert page.inner_text(f"{row} td:nth-last-child(2)").strip() == "1"            # one unused media
     page.click(f"{row} [data-ov-health]")
     page.wait_for_selector("#health-modal.open #health-stats .health-card")
     page.wait_for_function("/nes[\\\\/]gamelist\\.xml$/.test(window.__gmeXmlPath)")

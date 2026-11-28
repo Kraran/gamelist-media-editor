@@ -88,6 +88,15 @@ def settings_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def disk_options_file(tmp_path, monkeypatch):
+    """The disk-space cleanup options go to a temporary file, never next to app.py."""
+    from gme import diskspace
+    path = tmp_path / "disk_cleanup.json"
+    monkeypatch.setattr(diskspace, "OPTIONS_FILE", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def ss_config_file(tmp_path, monkeypatch):
     """ScreenScraper settings saved from a test go to a temporary file."""
     from gme.scrapers import ss

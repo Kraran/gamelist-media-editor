@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Blueprint, jsonify, request
 from lxml import etree
 
-from gme import esde, mediacheck, recent, xml_store
+from gme import diskspace, esde, mediacheck, recent, xml_store
 from gme.http import api_err
 from gme.i18n import st
 from gme.log import log
@@ -234,7 +234,8 @@ def scan_system(system):
     out.update({"games": 0, "roms_missing": 0, "roms_unlisted": 0, "roms": 0, "error": None,
                 "media": {f: {"present": 0, "broken": 0, "missing": 0} for f in xml_store.MEDIA_DIRS},
                 "meta_missing": {f: 0 for f in META_FIELDS}, "scraped": 0, "hidden": 0,
-                "orphans": 0, "orphan_bytes": 0, "relinkable": 0})
+                "orphans": 0, "orphan_bytes": 0, "relinkable": 0,
+                "disk_bytes": 0, "disk_files": 0, "disk_by_kind": {}, "heavy_images": 0, "heavy_bytes": 0})
     listing = _Listing()
     used = set()                              # every file a tag points to (unused media)
     listed, used_exts, nested = set(), set(), False
@@ -322,8 +323,10 @@ def scan_system(system):
         else:
             folders = [(f, os.path.join(system["path"], f)) for f in mediacheck.MEDIA_FOLDERS]
             stems = None
-        _, orphans, size = mediacheck.find_orphans(folders, used, stems, rel=lambda full: full)
+        usage = diskspace.Usage()               # sizes of the media, read with the same walk
+        _, orphans, size = mediacheck.find_orphans(folders, used, stems, rel=lambda full: full, usage=usage)
         out["orphans"], out["orphan_bytes"] = len(orphans), size
+        out.update(usage.public())
     return out
 
 

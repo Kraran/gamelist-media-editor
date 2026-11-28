@@ -85,39 +85,78 @@ def esde_rom_stems(layout):
     return stems
 
 
-def find_orphans(folders, used, rom_stems=None, tick=None, rel=None):
+def _media_files(top):
+    """``(dir path, entry)`` of every non-hidden file under ``top`` (folders sorted,
+    files sorted without case); hidden folders (``.gme-trash``…) are skipped."""
+    stack = [top]
+    while stack:
+        dirpath = stack.pop()
+        try:
+            entries = sorted(os.scandir(dirpath), key=lambda e: e.name.lower())
+        except OSError:
+            continue
+        subs = []
+        yield dirpath, None
+        for entry in entries:
+            try:
+                is_dir = entry.is_dir()
+            except OSError:
+                continue
+            if is_dir:
+                if not entry.name.startswith("."):
+                    subs.append(entry.path)
+            else:
+                yield dirpath, entry
+        stack.extend(reversed(subs))
+
+
+def find_orphans(folders, used, rom_stems=None, tick=None, rel=None, usage=None):
     """Media files of ``folders`` ([(name, absolute path)]) that no key of ``used``
     points to: ``(files seen, [{"path", "folder", "size"}], bytes)``.
 
     ``rom_stems`` (ES-DE): a file named after a ROM of the folder is not an
     orphan. Hidden files and folders (``.gme-trash``…) are skipped; extensions
-    are compared without case. Shared with the multi-system overview."""
+    are compared without case. Shared with the multi-system overview.
+
+    ``usage`` (a ``diskspace.Usage``) is fed with the size of every media file
+    seen, used or not: the folder is read once for both."""
     tick = tick or (lambda *a: None)
     rel = rel or _rel
     files, orphans, orphan_bytes = 0, [], 0
     for n, (folder, top) in enumerate(folders):
         tick(n, len(folders), folder, "folders")
-        for dirpath, dirnames, filenames in os.walk(top):
-            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
-            tick(n, len(folders), os.path.relpath(dirpath, os.path.dirname(top)), "folders")
-            for name in sorted(filenames, key=str.lower):
-                if name.startswith(".") or os.path.splitext(name)[1].lower() not in MEDIA_EXTS:
+        for dirpath, entry in _media_files(top):
+            if entry is None:
+                tick(n, len(folders), os.path.relpath(dirpath, os.path.dirname(top)), "folders")
+                continue
+            name = entry.name
+            if name.startswith(".") or os.path.splitext(name)[1].lower() not in MEDIA_EXTS:
+                continue
+            files += 1
+            full = os.path.join(dirpath, name)
+            is_used = _key(full) in used
+            size = None
+            if usage is not None:
+                size = _entry_size(entry)
+                usage.add(name, size)
+            if is_used:
+                continue
+            if rom_stems is not None:
+                stem = os.path.splitext(os.path.relpath(full, top))[0].replace(os.sep, "/")
+                if os.path.normcase(stem) in rom_stems:
                     continue
-                files += 1
-                full = os.path.join(dirpath, name)
-                if _key(full) in used:
-                    continue
-                if rom_stems is not None:
-                    stem = os.path.splitext(os.path.relpath(full, top))[0].replace(os.sep, "/")
-                    if os.path.normcase(stem) in rom_stems:
-                        continue
-                try:
-                    size = os.path.getsize(full)
-                except OSError:
-                    size = 0
-                orphan_bytes += size
-                orphans.append({"path": rel(full), "folder": folder, "size": size})
+            if size is None:
+                size = _entry_size(entry)
+            orphan_bytes += size
+            orphans.append({"path": rel(full), "folder": folder, "size": size})
     return files, orphans, orphan_bytes
+
+
+def _entry_size(entry):
+    try:
+        return entry.stat().st_size
+    except OSError:
+        return 0
 
 
 def scan(tree=None, progress=None):
