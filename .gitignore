@@ -20,6 +20,7 @@ sources_config.json
 recent_gamelists.json
 recent_roms_roots.json
 ui_settings.json
+disk_cleanup.json
 network_places.json
 network_credentials.json
 app-window/

@@ -98,6 +98,9 @@
           <button type="button" class="menu-item" role="menuitem" id="btn-health">
             {{ icon("activity-heartbeat") }}<span class="menu-item-text"><span class="menu-item-title" data-i18n="health.title">Contrôle de santé</span><span class="menu-item-sub" data-i18n="health.action_sub">Médias manquants ou inutilisés, chemins cassés, infos incomplètes</span></span>
           </button>
+          <button type="button" class="menu-item" role="menuitem" id="btn-disk">
+            {{ icon("arrows-minimize") }}<span class="menu-item-text"><span class="menu-item-title" data-i18n="disk.title">Nettoyage de l'espace disque</span><span class="menu-item-sub" data-i18n="disk.action_sub">Taille des médias, images trop lourdes à alléger, médias inutilisés</span></span>
+          </button>
           <button type="button" class="menu-item" role="menuitem" id="btn-rom-check">
             {{ icon("list-details") }}<span class="menu-item-text"><span class="menu-item-title" data-i18n="romcheck.title">Vérifier les ROMs</span><span class="menu-item-sub" data-i18n="romcheck.action_sub">Compare le gamelist aux fichiers du dossier</span></span>
           </button>
@@ -454,6 +457,24 @@
         <span class="bulk-note health-footnote">{{ icon("shield-check") }}<span data-i18n="health.footnote">Chaque correction est confirmée, sauvegardée et annulable.</span></span>
         <button type="button" class="btn" id="health-rescan">{{ icon("refresh") }}<span data-i18n="health.rescan">Analyser à nouveau</span></button>
         <button type="button" class="btn" id="health-cancel" data-i18n="tools.close">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="disk-modal" role="dialog" aria-modal="true" aria-labelledby="disk-title">
+    <div class="modal check-modal health-modal disk-modal">
+      <div class="tools-header">
+        <h3 class="modal-title" id="disk-title">{{ icon("arrows-minimize") }}<span data-i18n="disk.title">Nettoyage de l'espace disque</span></h3>
+        <button type="button" class="btn btn-icon" id="disk-close" title="Fermer" data-i18n-title="tools.close">{{ icon("x") }}</button>
+      </div>
+      <p class="tools-intro check-intro" id="disk-intro"></p>
+      <div class="stat-cards disk-stats" id="disk-stats"></div>
+      <div class="check-body" id="disk-body"></div>
+      <div class="tools-footer">
+        <button type="button" class="btn btn-ghost" id="disk-quarantine" hidden>{{ icon("archive") }}<span id="disk-quarantine-label">Quarantaine</span></button>
+        <span class="bulk-note health-footnote" id="disk-footnote">{{ icon("shield-check") }}<span data-i18n="disk.footnote">Les originaux restent en quarantaine : rien n'est perdu tant que tu ne les supprimes pas.</span></span>
+        <button type="button" class="btn" id="disk-rescan">{{ icon("refresh") }}<span data-i18n="health.rescan">Analyser à nouveau</span></button>
+        <button type="button" class="btn" id="disk-cancel" data-i18n="tools.close">Fermer</button>
       </div>
     </div>
   </div>

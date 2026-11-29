@@ -23,6 +23,7 @@ Dans **Gamelist…**, va dans ton dossier `roms` (RetroBat `roms`, Batocera `/us
 - Un dossier sans gamelist propose **Créer un gamelist…** ; un `gamelist.xml` illisible est signalé
 - L’analyse tourne en arrière-plan (barre de progression, **Arrêter**) et reste en mémoire tant que le gamelist et les dossiers de médias ne changent pas ; **Actualiser** relit tout
 - Colonne **Médias inutilisés** : fichiers des dossiers de médias qu’aucun jeu n’utilise (les fichiers à relier ne comptent pas) ; le bouton à côté du nom d’un système l’ouvre directement dans le **Contrôle de santé**
+- Colonne **Médias** : taille des fichiers de médias du système (survole la case : nombre d’images de plus de 1 Mo) et total de la collection ; le bouton à côté du nom d’un système l’ouvre directement dans le **Nettoyage de l’espace disque**
 - Lecture seule : l’analyse n’écrit rien
 
 ### Actions sur plusieurs systèmes
@@ -133,6 +134,7 @@ Elle sert au compteur de la liste (`3/4`), au filtre **Média requis manquant** 
 Pour tout le gamelist :
 
 - **Contrôle de santé** : un bilan du gamelist en un écran, voir [Contrôle de santé](#contrôle-de-santé)
+- **Nettoyage de l’espace disque** : taille des médias, images trop lourdes à alléger, médias inutilisés, voir [Nettoyage de l’espace disque](#nettoyage-de-lespace-disque)
 - **Scraper par lot** : les jeux cochés dans la liste, sinon tous ceux affichés ; voir [Scrapers](Scrapers#scraper-par-lot)
 - **Modifier en masse** (aussi le crayon de la barre de sélection) : sur les jeux cochés, affichés ou tous, avec un **aperçu** avant → après obligatoire, une sauvegarde datée avant d’appliquer et **Annuler** dans la notification :
   - *Champ* : une valeur pour genre, développeur, éditeur, date, note, joueurs, langue, région, famille, système arcade, favori / caché / enfant
@@ -176,6 +178,27 @@ Des cartes en haut comptent chaque catégorie et filtrent la liste ; la recherch
 **Ouvrir** un jeu depuis le rapport ferme le contrôle, mais le rapport reste en mémoire (pour ce gamelist) : un bouton **Retour au contrôle de santé** apparaît en bas de l’éditeur, et *Actions › Contrôle de santé* réaffiche le même rapport, avec l’heure de l’analyse, les filtres et la position dans la liste. Rien n’est relancé. Si tu as enregistré cette fiche (ou si le gamelist a changé), GME actualise seulement ce jeu et indique que le rapport *a peut-être changé* ; le bouton **Analyser à nouveau** reste là, et une correction refuse toujours un gamelist modifié depuis l’analyse. Changer de système ou de gamelist oublie le rapport.
 
 ES-DE : les médias sont trouvés par le nom de la ROM, il n’y a donc ni lien à relier ni balise cassée ; les médias manquants, inutilisés et les infos sont contrôlés.
+
+## Nettoyage de l’espace disque
+
+*Actions › Nettoyage de l’espace disque* (ou le bouton d’un système dans la vue multi-systèmes) montre où part la place et allège les images trop lourdes, par exemple des PNG de 4 Mo utilisés comme miniatures. L’analyse tourne en arrière-plan (barre de progression, **Arrêter**) et ne modifie rien.
+
+- **Bilan** : taille totale des médias, espace par type (image, miniature, marquee, wheel, vidéo…), médias inutilisés, originaux gardés en quarantaine et **gain possible**. Les vidéos, manuels et musiques sont comptés mais jamais recompressés
+- **Images trop lourdes** : une image est proposée si elle dépasse la taille visée pour son type **ou** pèse plus que le seuil, **et** si l’allègement gagne vraiment quelque chose. La taille « après » est calculée pour de vrai pendant l’analyse (pas une estimation approximative) ; chaque ligne montre dimensions et poids avant → après, et le total de la sélection est mis à jour quand tu coches ou décoches
+- **Aperçu** : *Aperçu* affiche, pour un fichier, l’image avant et après côte à côte, sans toucher au fichier
+- **Réglages** (dépliant, enregistrés pour toute l’application dans `disk_cleanup.json`) :
+  - réduire les images plus grandes que la taille visée, jamais agrandies, avec le même rapport largeur / hauteur. Tailles par défaut : image et écran titre 1280 × 1280, miniature, boxart et verso 800 × 800, cartouche 512 × 512, marquee et wheel 1024 × 512, mix 1024 × 1024, fanart, plan et bezel 1920 × 1080 ; un fichier partagé par plusieurs types garde la plus grande de ses tailles
+  - examiner aussi les images de plus de 1024 Ko ; gains de moins de 10 % ignorés (et jamais moins de 10 Ko)
+  - PNG : **sans perte** (par défaut) ou **256 couleurs** (plus petit, perte légère, bien adapté aux aplats et aux captures de consoles anciennes) ; qualité JPEG et WebP : 85
+  - option **Convertir en JPEG les photos PNG opaques** (désactivée) : seulement si l’image est vraiment opaque, riche en couleurs, et que le JPEG fait au plus 60 % du meilleur PNG. Les images transparentes ne deviennent **jamais** des JPEG, ni les types faits pour la transparence (marquee, wheel, bezel, cartouche, boxart)
+- **Alléger** : la confirmation donne le gain estimé, le nombre de fichiers recompressés avec perte et de fichiers qui changent d’extension. Les **originaux sont gardés dans la quarantaine** (`.gme-trash`, comme le contrôle de santé) : le fichier est remplacé de façon atomique et l’espace n’est libéré que lorsque le lot est vidé. Le travail tourne en arrière-plan avec barre de progression ; **Arrêter** laisse ce qui est fait, fait, et un résumé indique ce qui reste
+- **Changement d’extension** : si un PNG devient un JPEG, la balise du gamelist suit (une seule sauvegarde datée, une seule étape d’annulation avec ↶). Avec ES-DE, les médias sont trouvés par le nom : aucune écriture dans le gamelist. Un nom d’arrivée déjà pris, un fichier modifié depuis l’analyse, une animation, une image illisible ou dont le format ne correspond pas à l’extension sont laissés tels quels et comptés dans le résumé
+- **Remettre les originaux** (dans le résumé ou la **Quarantaine** du bas) remet chaque fichier, et la balise du gamelist avec lui ; **Supprimer les originaux** libère la place définitivement
+- **Médias inutilisés** : même règle et mêmes choix que le contrôle de santé (quarantaine par défaut, Corbeille ou suppression définitive, avec confirmation)
+- **Plus gros fichiers** : les 20 fichiers les plus lourds, utilisés ou non
+- Réseau : sur un partage réseau (Batocera, RetroPie…), les fichiers sont remplacés de façon atomique sur le partage et Batocera ne recharge ses gamelists qu'une fois ; la sauvegarde reste en local
+
+Limites : un PNG de photo bruitée gagne peu sans perte (choisis *256 couleurs* ou la conversion en JPEG) ; les WebP sont recompressés avec perte ; seuls les fichiers du dossier de médias du système sont modifiés ; les vidéos ne sont que comptées.
 
 ## Réglages (roue dentée)
 

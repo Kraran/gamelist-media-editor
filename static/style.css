@@ -2187,3 +2187,51 @@ th[aria-sort="ascending"] .ov-sort, th[aria-sort="descending"] .ov-sort { color:
   .health-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .health-row, .health-row.has-thumb { grid-template-columns: 16px minmax(0, 1fr) auto; }
 }
+
+/* --- Disk-space cleanup ---------------------------------------------------- */
+.disk-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: var(--s3); }
+.disk-run { padding: var(--s3); border: 1px solid var(--accent-text); border-radius: var(--r-control); background: var(--accent-soft); margin-bottom: var(--s4); }
+.disk-run .rc-desc { display: flex; gap: var(--s2); align-items: flex-start; margin-bottom: var(--s2); }
+.disk-run .rc-desc .icon { flex: none; margin-top: 2px; color: var(--ok); }
+.disk-run .health-actions { margin-top: var(--s2); }
+.disk-usage { display: grid; gap: 6px; margin: var(--s2) 0; }
+.disk-usage-row { display: grid; grid-template-columns: minmax(110px, 0.5fr) minmax(80px, 2fr) 110px 90px; align-items: center; gap: var(--s3); font-size: var(--fs-sm); }
+.disk-usage-row .stats-bar { height: 8px; }
+.disk-usage-n { color: var(--text-3); text-align: right; }
+.disk-usage-size { text-align: right; font-variant-numeric: tabular-nums; }
+.disk-usage-row.is-unused .disk-usage-name, .disk-usage-row.is-unused .disk-usage-size { color: var(--warn); }
+.disk-settings { margin: var(--s2) 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+.disk-settings summary { display: flex; align-items: center; gap: 6px; padding: var(--s2) var(--s3); cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); list-style: none; }
+.disk-settings summary::-webkit-details-marker { display: none; }
+.disk-settings[open] summary { color: var(--text); border-bottom: 1px solid var(--line); }
+.disk-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3) var(--s4); padding: var(--s3); }
+.disk-settings .health-actions { padding: 0 var(--s3) var(--s3); }
+.disk-set { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); color: var(--text-2); }
+.disk-set input, .disk-set select, .disk-max-row input { height: 30px; padding: 0 var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--bg); color: var(--text); font: inherit; }
+.disk-set input { width: 90px; }
+.disk-set select { max-width: 60%; }
+.disk-max { grid-column: 1 / -1; }
+.disk-set-label { margin: 0 0 var(--s2); font-size: var(--fs-sm); color: var(--text-2); }
+.disk-max-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px var(--s4); }
+.disk-max-row { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); }
+.disk-max-row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.disk-max-row input { width: 72px; }
+.disk-total { margin: 0 0 var(--s2); font-weight: 600; }
+.disk-row { grid-template-columns: 16px 48px minmax(0, 0.9fr) minmax(0, 1.1fr) auto auto; }
+.disk-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.disk-meta { display: grid; justify-items: end; gap: 2px; text-align: right; white-space: nowrap; }
+.disk-pct { color: var(--ok); }
+.disk-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+.disk-side { margin: 0; display: grid; gap: var(--s2); }
+.disk-side figcaption { display: flex; flex-direction: column; font-size: var(--fs-sm); color: var(--text-2); }
+.disk-side-img { display: grid; place-items: center; min-height: 240px; max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--stage); }
+.disk-side-img img { max-width: 100%; max-height: 52vh; object-fit: contain; }
+@media (max-width: 900px) {
+  .disk-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .disk-settings-grid, .disk-max-grid, .disk-compare { grid-template-columns: 1fr; }
+  .disk-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .disk-usage-row { grid-template-columns: 1fr 1fr; }
+}
+.ov-disk-size { white-space: nowrap; }
+.ov-disk { margin-left: 2px; }
+.disk-settings-grid .rc-option { margin: 0; }

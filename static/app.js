@@ -2058,7 +2058,7 @@ document.addEventListener("keydown", e => {
     return;
   }
   for (const [id, close] of [["imgedit-modal", () => closeImageEditor()], ["bulk-modal", () => closeBulk()], ["stats-modal", () => closeStats()], ["mbatch-modal", () => closeMultiBatch()], ["overview-modal", () => closeOverview()],
-    ["health-modal", () => closeHealth()], ["dat-modal", () => closeDatTool()], ["newgl-modal", () => closeNewGamelist()]]) {
+    ["health-modal", () => closeHealth()], ["disk-modal", () => closeDisk()], ["dat-modal", () => closeDatTool()], ["newgl-modal", () => closeNewGamelist()]]) {
     const el = document.getElementById(id);
     if (el && el.classList.contains("open")) {
       if (e.key === "Escape") {
@@ -2217,7 +2217,7 @@ document.addEventListener("keydown", e => {
 /* --- Dialogs: Tab stays inside the open one -----------------------------------
  * The page behind a dialog cannot be reached with the keyboard. The confirm
  * dialog can open above another one, so it is looked at first. */
-const DIALOG_IDS = ["confirm-modal", "media-lightbox", "ss-modal", "batch-modal", "check-modal", "health-modal", "backups-modal", "bulk-modal",
+const DIALOG_IDS = ["confirm-modal", "media-lightbox", "ss-modal", "batch-modal", "check-modal", "health-modal", "disk-modal", "backups-modal", "bulk-modal",
   "imgedit-modal", "stats-modal", "mbatch-modal", "overview-modal", "dat-modal", "newgl-modal", "open-gamelist-modal",
   "settings-modal", "about-modal"];
 function topDialog() {
@@ -2539,7 +2539,7 @@ document.getElementById("btn-required-media").addEventListener("click", () => op
 /* --- Actions on the whole gamelist (app bar ⋯ menu) ----------------------- */
 setupMenu("actions-menu", "btn-actions");
 function setGamelistActionsEnabled(on) {
-  ["btn-bulk", "btn-stats", "btn-batch-scrape", "btn-manual-backup", "btn-backup-history", "btn-fill-arcade", "btn-rom-check", "btn-dat-tool", "btn-media-check", "btn-health"].forEach(id => {
+  ["btn-bulk", "btn-stats", "btn-batch-scrape", "btn-manual-backup", "btn-backup-history", "btn-fill-arcade", "btn-rom-check", "btn-dat-tool", "btn-media-check", "btn-health", "btn-disk"].forEach(id => {
     document.getElementById(id).disabled = !on;
   });
 }
@@ -3261,6 +3261,35 @@ function healthListHtml(names, more) {
     (names.length > 8 ? `<p class="bulk-hint">${escapeHtml(t("romcheck.more", { n: fmtCount(names.length - 8) }))}</p>` : "") + (more || "");
 }
 
+/** The choice for unused media (quarantine, Recycle Bin, delete for good), as a confirmation:
+ * the health check and the disk-space cleanup use the same one. ``sync`` returns the chosen mode. */
+function orphansAsk({ n, size, names, root, mode }) {
+  root = root || ".gme-trash";
+  const modeNote = m => escapeHtml(t("health.confirm_orphans_" + m, { root, n, size }));
+  const modes = ["quarantine", "trash", "delete"].map(m =>
+    `<label class="health-confirm-mode${m === "delete" ? " is-danger" : ""}">` +
+    `<input type="radio" name="health-confirm-mode" value="${m}"${mode === m ? " checked" : ""} />` +
+    `<span><strong>${escapeHtml(t("health.mode_" + m))}</strong>` +
+    `<span class="health-confirm-mode-note">${modeNote(m)}</span></span></label>`).join("");
+  const extra = `<fieldset class="health-confirm-modes" role="radiogroup" aria-label="${escapeHtml(t("health.mode_label"))}">${modes}</fieldset>` +
+    `<p class="health-confirm-delete-warn" id="health-confirm-delete-warn"${mode === "delete" ? "" : " hidden"}>` +
+    `${icon("alert-triangle")}<span>${escapeHtml(t("health.confirm_orphans_delete_warn", { n, size }))}</span></p>`;
+  return { title: t("health.confirm_orphans_title", { n, size }), showBackup: false,
+    okClass: mode === "quarantine" ? "btn-accent" : "btn-danger",
+    okLabel: t("health.do_orphans_" + mode, { n }),
+    bodyHtml: healthListHtml(names, extra),
+    sync() {
+      const chosen = (document.querySelector("input[name='health-confirm-mode']:checked") || {}).value || "quarantine";
+      const warn = document.getElementById("health-confirm-delete-warn");
+      if (warn) warn.hidden = chosen !== "delete";
+      document.querySelectorAll(".health-confirm-mode").forEach(el => {
+        el.classList.toggle("is-active", el.querySelector("input") && el.querySelector("input").value === chosen);
+      });
+      return { mode: chosen, okLabel: t("health.do_orphans_" + chosen, { n }),
+        okClass: chosen === "quarantine" ? "btn-accent" : "btn-danger" };
+    } };
+}
+
 async function healthApply(kind, btn) {
   const rows = healthPicked(kind);
   if (!rows.length) { toast(t("health.nothing_ticked"), "info"); return; }
@@ -3281,31 +3310,8 @@ async function healthApply(kind, btn) {
       bodyHtml: healthListHtml(rows.map(r => `${r.name} — ${r.path}`), `<p>${escapeHtml(t("health.confirm_remove_note"))}</p>`) };
   } else if (kind === "orphans") {
     const size = fmtSize(rows.reduce((a, r) => a + (r.size || 0), 0));
-    const root = (health.report.quarantine || {}).root || ".gme-trash";
-    const modeNote = m => escapeHtml(t("health.confirm_orphans_" + m, { root, n, size }));
-    const modes = ["quarantine", "trash", "delete"].map(m =>
-      `<label class="health-confirm-mode${m === "delete" ? " is-danger" : ""}">` +
-      `<input type="radio" name="health-confirm-mode" value="${m}"${health.mode === m ? " checked" : ""} />` +
-      `<span><strong>${escapeHtml(t("health.mode_" + m))}</strong>` +
-      `<span class="health-confirm-mode-note">${modeNote(m)}</span></span></label>`).join("");
-    const extra = `<fieldset class="health-confirm-modes" role="radiogroup" aria-label="${escapeHtml(t("health.mode_label"))}">${modes}</fieldset>` +
-      `<p class="health-confirm-delete-warn" id="health-confirm-delete-warn"${health.mode === "delete" ? "" : " hidden"}>` +
-      `${icon("alert-triangle")}<span>${escapeHtml(t("health.confirm_orphans_delete_warn", { n, size }))}</span></p>`;
     body = { orphans: rows.map(r => r.key), orphan_mode: health.mode };
-    ask = { title: t("health.confirm_orphans_title", { n, size }), showBackup: false,
-      okClass: health.mode === "quarantine" ? "btn-accent" : "btn-danger",
-      okLabel: t("health.do_orphans_" + health.mode, { n }),
-      bodyHtml: healthListHtml(rows.map(r => r.path), extra),
-      sync() {
-        const mode = (document.querySelector("input[name='health-confirm-mode']:checked") || {}).value || "quarantine";
-        const warn = document.getElementById("health-confirm-delete-warn");
-        if (warn) warn.hidden = mode !== "delete";
-        document.querySelectorAll(".health-confirm-mode").forEach(el => {
-          el.classList.toggle("is-active", el.querySelector("input") && el.querySelector("input").value === mode);
-        });
-        return { mode, okLabel: t("health.do_orphans_" + mode, { n }),
-          okClass: mode === "quarantine" ? "btn-accent" : "btn-danger" };
-      } };
+    ask = orphansAsk({ n, size, names: rows.map(r => r.path), root: (health.report.quarantine || {}).root, mode: health.mode });
   } else return;
   const ok = await askConfirm(ask);
   if (!ok.confirmed || !health) return;
@@ -3407,6 +3413,7 @@ async function healthBatch(act, id, btn) {
     const d = await apiFetch(`/api/health/quarantine/${act}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
     });
+    if (act === "restore" && d.gamelist_changed) { clearHealthCache(); await loadGames(); }
     if (act === "restore") {
       toast(t("health.restored", { n: d.restored }) + (d.conflicts.length ? " · " + t("health.restore_conflicts", { n: d.conflicts.length }) : ""),
         d.conflicts.length ? "warning" : "success");
@@ -3537,6 +3544,454 @@ function closeHealthPickers(target) {
 }
 document.getElementById("health-modal").addEventListener("pointerdown", e => closeHealthPickers(e.target));
 document.getElementById("health-modal").addEventListener("focusin", e => closeHealthPickers(e.target));
+
+/* --- Disk-space cleanup (Actions › Disk-space cleanup) ------------------------
+ * One report on the open gamelist (gme/diskspace.py): the size of the media by
+ * type, the biggest files, the pictures that are heavier or larger than the target
+ * of their type (with the real "after" size), and the unused media (the health
+ * check's rule and choice). Lighter pictures replace the originals, which wait in
+ * the quarantine (.gme-trash) until they are put back or deleted for good.
+ * The optimizing runs as a background job (bar + Stop).
+ */
+let disk = null;     // { report, job, opts, defaults, fields, view, selected:Set, mode, run, preview, running }
+let diskMode = "quarantine";    // the choice for unused media, kept for the session
+const DISK_KINDS = ["image", "video", "manual", "audio", "unused"];
+
+function diskRows() { return disk && disk.report ? disk.report.oversized.rows : []; }
+function diskPct(before, after) { return before ? Math.round((1 - after / before) * 100) : 0; }
+
+async function openDisk() {
+  if (!(await confirmLeaveEditor())) return;
+  let opts = null, defaults = null, fields = [];
+  try {
+    const d = await apiFetch("/api/disk/options");
+    opts = d.options; defaults = d.defaults; fields = d.fields;
+  } catch (e) { handleError(e); return; }
+  disk = { report: null, job: null, opts, defaults, fields, view: "report", selected: new Set(), mode: diskMode,
+    run: null, preview: null, running: false, settingsOpen: false };
+  document.getElementById("disk-stats").innerHTML = "";
+  document.getElementById("disk-body").innerHTML = "";
+  document.getElementById("disk-quarantine").hidden = true;
+  document.getElementById("disk-modal").classList.add("open");
+  document.getElementById("disk-close").focus();
+  await scanDisk();
+}
+async function scanDisk() {
+  const mine = disk;
+  const intro = document.getElementById("disk-intro");
+  intro.innerHTML = busyHtml(t("disk.scanning"), "", "span");
+  document.getElementById("disk-rescan").disabled = true;
+  setStatus(t("disk.scanning"));
+  try {
+    const job = await runScanJob("/api/disk/scan", { options: disk.opts }, intro, t("disk.scanning"));
+    if (disk !== mine) return;
+    if (!job) { closeDisk(); return; }
+    mine.report = job.result;
+    mine.job = job.id;
+    mine.opts = job.result.options;
+    mine.selected = new Set(job.result.oversized.rows.map(r => r.path));
+    mine.view = "report";
+    renderDisk();
+    setStatus(t("status.done"));
+  } catch (e) {
+    handleError(e);
+    if (disk === mine) closeDisk();
+  } finally {
+    if (disk === mine) document.getElementById("disk-rescan").disabled = false;
+  }
+}
+function closeDisk() {
+  if (disk && disk.running) return;           // an optimizing in progress ends first (its Stop button)
+  document.getElementById("disk-modal").classList.remove("open");
+  stopScanJobs();
+  disk = null;
+}
+
+function diskCard(ico, label, value, sub, warn) {
+  return `<div class="stat-card${warn ? " is-warn" : ""}">${icon(ico)}<div><div class="stat-value">${escapeHtml(value)}</div>` +
+    `<div class="stat-label">${escapeHtml(label)}</div>${sub ? `<div class="stat-sub">${escapeHtml(sub)}</div>` : ""}</div></div>`;
+}
+function renderDisk() {
+  if (!disk || !disk.report) return;
+  const r = disk.report, big = r.oversized, q = r.quarantine || { files: 0, bytes: 0, batches: 0 };
+  const system = (currentSystem && (currentSystem.label || currentSystem.folder)) || baseName(r.base_dir);
+  document.getElementById("disk-intro").innerHTML = escapeHtml(t("disk.intro", { system, n: fmtCount(r.games) })) +
+    (big.truncated ? ` <span class="health-note">${escapeHtml(t("disk.truncated", { n: fmtCount(big.rows.length) }))}</span>` : "");
+  document.getElementById("disk-stats").innerHTML =
+    diskCard("database", t("disk.card_total"), fmtSize(r.total_bytes), t("disk.files_n", { n: fmtCount(r.files) }), false) +
+    diskCard("arrows-minimize", t("disk.card_big"), fmtCount(big.total), big.total ? t("disk.gain_n", { size: fmtSize(big.saved) }) : "", big.total > 0) +
+    diskCard("trash", t("health.cat_orphans"), fmtSize(r.unused.bytes), t("disk.files_n", { n: fmtCount(r.unused.files) }), r.unused.files > 0) +
+    diskCard("archive", t("disk.card_kept"), fmtSize(q.bytes), q.files ? t("disk.kept_sub", { n: fmtCount(q.files) }) : "", q.files > 0) +
+    diskCard("circle-check", t("disk.card_potential"), fmtSize(r.potential), t("disk.potential_sub"), false);
+  const qBtn = document.getElementById("disk-quarantine");
+  qBtn.hidden = !q.batches;
+  document.getElementById("disk-quarantine-label").textContent = t("health.quarantine_n", { n: fmtCount(q.files) });
+  const body = document.getElementById("disk-body");
+  const top = body.scrollTop;
+  if (disk.view === "preview") body.innerHTML = diskPreviewHtml();
+  else body.innerHTML = diskRunHtml() + diskUsageHtml() + diskBigHtml() + diskUnusedHtml() + diskBiggestHtml();
+  body.scrollTop = disk.view === "report" ? top : 0;
+  document.getElementById("disk-footnote").hidden = disk.view !== "report";
+}
+
+function diskRunHtml() {
+  const run = disk.run;
+  if (!run) return "";
+  const parts = [t("disk.done_summary", { n: fmtCount(run.optimized), saved: fmtSize(run.saved), before: fmtSize(run.before), after: fmtSize(run.after) })];
+  if (run.converted) parts.push(t("disk.done_converted", { n: fmtCount(run.converted) }));
+  const skipped = Object.values(run.skipped || {}).reduce((a, b) => a + b, 0);
+  if (skipped) parts.push(t("disk.done_skipped", { n: fmtCount(skipped) }));
+  if (run.failed && run.failed.length) parts.push(t("disk.done_failed", { n: fmtCount(run.failed.length) }));
+  if (run.stopped) parts.push(t("disk.done_stopped"));
+  const actions = run.batch ?
+    `<button type="button" class="btn btn-sm" data-disk-act="restore" data-disk-batch="${escapeHtml(run.batch)}">${icon("arrow-back-up")}<span>${escapeHtml(t("disk.done_restore"))}</span></button>` +
+    `<button type="button" class="btn btn-sm btn-danger" data-disk-act="free" data-disk-batch="${escapeHtml(run.batch)}">${icon("trash")}<span>${escapeHtml(t("disk.done_free", { size: fmtSize(run.before) }))}</span></button>` : "";
+  return `<section class="rc-section disk-run" id="disk-run">` +
+    `<p class="rc-desc">${icon("circle-check")}<span>${escapeHtml(parts.join(" · "))}</span></p>` +
+    (run.batch ? `<p class="rc-desc disk-kept">${escapeHtml(t("disk.done_kept"))}</p>` : "") +
+    (actions ? `<div class="health-actions">${actions}</div>` : "") + `</section>`;
+}
+
+function diskUsageHtml() {
+  const r = disk.report;
+  const max = Math.max(1, ...r.by_field.map(f => f.bytes), r.unused.bytes);
+  const row = (label, files, bytes, cls) => `<div class="disk-usage-row${cls ? " " + cls : ""}"><span class="disk-usage-name">${escapeHtml(label)}</span>` +
+    `<span class="stats-bar"><span class="${cls === "is-unused" ? "bad" : "ok"}" style="width:${Math.max(1, Math.round(bytes * 100 / max))}%"></span></span>` +
+    `<span class="disk-usage-n">${escapeHtml(t("disk.files_n", { n: fmtCount(files) }))}</span><strong class="disk-usage-size">${escapeHtml(fmtSize(bytes))}</strong></div>`;
+  const rows = r.by_field.map(f => row(fieldLabel(f.field), f.files, f.bytes, ""));
+  if (r.unused.files) rows.push(row(t("disk.kind_unused"), r.unused.files, r.unused.bytes, "is-unused"));
+  const video = (r.by_field.find(f => f.field === "video") || {}).bytes;
+  return `<section class="rc-section"><div class="health-head"><span class="rc-head">${icon("database")}<span class="rc-title">${escapeHtml(t("disk.usage_title"))}</span></span></div>` +
+    `<p class="rc-desc">${escapeHtml(t("disk.usage_desc"))}</p><div class="disk-usage">${rows.join("")}</div>` +
+    (video ? `<p class="bulk-hint">${escapeHtml(t("disk.videos_note"))}</p>` : "") + `</section>`;
+}
+
+function diskSettingsHtml() {
+  const o = disk.opts;
+  const num = (id, val, min, max, extra = "") => `<input type="number" id="${id}" value="${val}" min="${min}" max="${max}" ${extra}/>`;
+  const max = disk.fields.map(f => `<div class="disk-max-row"><span>${escapeHtml(fieldLabel(f))}</span>` +
+    num("disk-max-w-" + f, o.max[f][0], 64, 16384, `data-disk-w="${f}" aria-label="${escapeHtml(fieldLabel(f) + " — " + t("disk.width"))}" `) + `<span>×</span>` +
+    num("disk-max-h-" + f, o.max[f][1], 64, 16384, `data-disk-h="${f}" aria-label="${escapeHtml(fieldLabel(f) + " — " + t("disk.height"))}" `) + `</div>`).join("");
+  return `<details class="disk-settings" id="disk-settings"${disk.settingsOpen ? " open" : ""}><summary>${icon("adjustments-horizontal")}<span>${escapeHtml(t("disk.settings_title"))}</span></summary>` +
+    `<div class="disk-settings-grid">` +
+    `<label class="rc-option"><input type="checkbox" id="disk-opt-resize"${o.resize ? " checked" : ""} /><span>${escapeHtml(t("disk.set_resize"))}</span></label>` +
+    `<div class="disk-max"><p class="disk-set-label">${escapeHtml(t("disk.set_max"))}</p><div class="disk-max-grid">${max}</div></div>` +
+    `<label class="disk-set"><span>${escapeHtml(t("disk.set_size"))}</span>${num("disk-opt-size", o.min_size_kb, 16, 1048576)}</label>` +
+    `<label class="disk-set"><span>${escapeHtml(t("disk.set_png"))}</span><select id="disk-opt-png">` +
+    `<option value="lossless"${o.png === "lossless" ? " selected" : ""}>${escapeHtml(t("disk.png_lossless"))}</option>` +
+    `<option value="quantize"${o.png === "quantize" ? " selected" : ""}>${escapeHtml(t("disk.png_quantize"))}</option></select></label>` +
+    `<label class="disk-set"><span>${escapeHtml(t("disk.set_quality"))}</span>${num("disk-opt-quality", o.quality, 40, 98)}</label>` +
+    `<label class="rc-option"><input type="checkbox" id="disk-opt-convert"${o.convert ? " checked" : ""} /><span>${escapeHtml(t("disk.set_convert"))}</span></label>` +
+    `<label class="disk-set"><span>${escapeHtml(t("disk.set_saving"))}</span>${num("disk-opt-saving", o.min_saving_pct, 1, 90)}</label>` +
+    `</div><div class="health-actions"><button type="button" class="btn btn-sm btn-accent" data-disk-act="settings-apply">${icon("refresh")}<span>${escapeHtml(t("disk.set_apply"))}</span></button>` +
+    `<button type="button" class="btn btn-sm btn-ghost" data-disk-act="settings-reset">${icon("rotate")}<span>${escapeHtml(t("disk.set_reset"))}</span></button></div></details>`;
+}
+function diskReadOptions() {
+  const o = JSON.parse(JSON.stringify(disk.opts));
+  const int = (id, fallback) => { const v = parseInt(document.getElementById(id).value, 10); return Number.isFinite(v) ? v : fallback; };
+  o.resize = document.getElementById("disk-opt-resize").checked;
+  o.convert = document.getElementById("disk-opt-convert").checked;
+  o.png = document.getElementById("disk-opt-png").value;
+  o.min_size_kb = int("disk-opt-size", o.min_size_kb);
+  o.quality = int("disk-opt-quality", o.quality);
+  o.min_saving_pct = int("disk-opt-saving", o.min_saving_pct);
+  disk.fields.forEach(f => { o.max[f] = [int("disk-max-w-" + f, o.max[f][0]), int("disk-max-h-" + f, o.max[f][1])]; });
+  return o;
+}
+
+function diskBadges(r) {
+  const out = [];
+  if (r.resized) out.push(t("disk.tag_resize"));
+  if (r.converted) out.push(t(r.new_ext === ".png" ? "disk.tag_to_png" : "disk.tag_to_jpeg"));
+  else if (r.lossy) out.push(t("disk.tag_lossy"));
+  else if (!r.resized) out.push(t("disk.tag_lossless"));
+  return out.map(b => `<span class="ov-chip">${escapeHtml(b)}</span>`).join("");
+}
+function diskBigHtml() {
+  const big = disk.report.oversized;
+  const rows = big.rows;
+  const picked = rows.filter(r => disk.selected.has(r.path));
+  const before = picked.reduce((a, r) => a + r.size, 0), after = picked.reduce((a, r) => a + r.new_size, 0);
+  const visible = rows.slice(0, CHECK_MAX_ROWS);
+  const head = `<div class="health-head"><label class="rc-head">` +
+    (rows.length ? `<input type="checkbox" data-disk-all${picked.length === rows.length ? " checked" : ""} aria-label="${escapeHtml(t("health.tick_all"))}" />` : "") +
+    `${icon("arrows-minimize")}<span class="rc-title">${escapeHtml(t("disk.big_title"))}</span><span class="rc-count">${fmtCount(rows.length)}</span></label>` +
+    (rows.length ? `<div class="health-actions"><button type="button" class="btn btn-sm btn-accent" data-disk-act="optimize"${picked.length ? "" : " disabled"}>` +
+      `${icon("arrows-minimize")}<span>${escapeHtml(t("disk.do_optimize", { n: fmtCount(picked.length) }))}</span></button></div>` : "") + `</div>`;
+  const summary = rows.length ? `<p class="disk-total" id="disk-total">${escapeHtml(t("disk.total_line", {
+    before: fmtSize(before), after: fmtSize(after), saved: fmtSize(before - after), pct: diskPct(before, after) }))}</p>` : "";
+  const list = rows.length ? `<div class="rc-list">` + visible.map(r => {
+    const dims = (r.width !== r.new_width || r.height !== r.new_height) ? `${r.width}×${r.height} → ${r.new_width}×${r.new_height}` : `${r.width}×${r.height}`;
+    return `<div class="rc-row health-row has-thumb disk-row">` +
+      `<input type="checkbox" data-disk-row value="${escapeHtml(r.path)}"${disk.selected.has(r.path) ? " checked" : ""} aria-label="${escapeHtml(r.name || r.path)}" />` +
+      `<span class="rc-thumb"><img src="${thumbUrl(r.path)}" alt="" loading="lazy" decoding="async" /></span>` +
+      `<span class="rc-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name || baseName(r.path))}<span class="disk-badges">${diskBadges(r)}</span></span>` +
+      `<code class="rc-path" title="${escapeHtml(r.path)}">${escapeHtml(r.path)}</code>` +
+      `<span class="rc-meta disk-meta"><span>${escapeHtml(dims)}</span><strong>${escapeHtml(fmtSize(r.size))} → ${escapeHtml(fmtSize(r.new_size))}` +
+      ` <span class="disk-pct">−${diskPct(r.size, r.new_size)} %</span></strong></span>` +
+      `<button type="button" class="btn btn-sm btn-ghost" data-disk-act="preview" data-disk-path="${escapeHtml(r.path)}">${escapeHtml(t("disk.preview"))}</button></div>`;
+  }).join("") + (rows.length > visible.length ? `<p class="rc-more">${escapeHtml(t("romcheck.more", { n: fmtCount(rows.length - visible.length) }))}</p>` : "") + `</div>`
+    : `<p class="bulk-empty">${escapeHtml(t("disk.big_none"))}</p>`;
+  return `<section class="rc-section disk-big" data-kind="big">${head}<p class="rc-desc">${escapeHtml(t("disk.big_desc"))}` +
+    ` <span class="health-note">${escapeHtml(t("disk.checked_n", { n: fmtCount(big.checked) }))}</span></p>${diskSettingsHtml()}${summary}${list}</section>`;
+}
+
+function diskUnusedHtml() {
+  const u = disk.report.unused;
+  if (!u.files) return "";
+  const visible = u.rows.slice(0, 200);
+  const modes = ["quarantine", "trash", "delete"].map(m => `<label class="rc-option"><input type="radio" name="disk-mode" value="${m}"` +
+    `${disk.mode === m ? " checked" : ""} /><span>${escapeHtml(t("health.mode_" + m))}</span></label>`).join("");
+  return `<section class="rc-section" data-kind="unused"><div class="health-head"><span class="rc-head">${icon("trash")}` +
+    `<span class="rc-title">${escapeHtml(t("health.orphans_title"))}</span><span class="rc-count">${fmtCount(u.files)}</span></span>` +
+    `<div class="health-actions"><button type="button" class="btn btn-sm ${disk.mode === "quarantine" ? "btn-accent" : "btn-danger"}" data-disk-act="unused">` +
+    `${icon(disk.mode === "quarantine" ? "archive" : "trash")}<span>${escapeHtml(t("health.do_orphans_" + disk.mode, { n: fmtCount(u.files) }))}</span></button></div></div>` +
+    `<p class="rc-desc">${escapeHtml(t("disk.unused_desc", { size: fmtSize(u.bytes) }))}</p>` +
+    `<div class="health-mode" role="radiogroup" aria-label="${escapeHtml(t("health.mode_label"))}">${modes}</div>` +
+    `<div class="rc-list">${visible.map(x => `<div class="rc-row health-row no-tick"><span class="rc-name">${escapeHtml(baseName(x.path))}</span>` +
+      `<code class="rc-path" title="${escapeHtml(x.path)}">${escapeHtml(x.path)}</code><span class="rc-meta">${escapeHtml(fmtSize(x.size))}</span><span></span></div>`).join("")}` +
+    (u.rows.length > visible.length ? `<p class="rc-more">${escapeHtml(t("romcheck.more", { n: fmtCount(u.rows.length - visible.length) }))}</p>` : "") +
+    `</div></section>`;
+}
+
+function diskBiggestHtml() {
+  const list = disk.report.biggest;
+  if (!list.length) return "";
+  return `<section class="rc-section"><div class="health-head"><span class="rc-head">${icon("list-details")}<span class="rc-title">${escapeHtml(t("disk.biggest_title"))}</span></span></div>` +
+    `<p class="rc-desc">${escapeHtml(t("disk.biggest_desc"))}</p><div class="rc-list">` +
+    list.map(f => `<div class="rc-row health-row no-tick"><span class="rc-name">${escapeHtml(f.unused ? t("disk.kind_unused") : fieldLabel(f.field))}</span>` +
+      `<code class="rc-path" title="${escapeHtml(f.path)}">${escapeHtml(f.path)}</code>` +
+      `<span class="rc-meta">${f.width ? escapeHtml(f.width + "×" + f.height) : ""}</span><strong class="rc-meta">${escapeHtml(fmtSize(f.size))}</strong></div>`).join("") +
+    `</div></section>`;
+}
+
+/* Preview: the file as it would become, computed without touching it. */
+async function diskPreview(path, btn) {
+  setBusy(btn, true);
+  try {
+    const d = await apiFetch("/api/disk/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, job: disk.job, options: disk.opts }),
+    });
+    if (!disk) return;
+    disk.preview = d;
+    disk.view = "preview";
+    renderDisk();
+  } catch (e) {
+    handleError(e);
+  } finally {
+    setBusy(btn, false, { restore: false });
+  }
+}
+function diskPreviewHtml() {
+  const d = disk.preview;
+  const row = diskRows().find(r => r.path === d.path) || {};
+  const side = (title, size, w, h, src, note) => `<figure class="disk-side"><figcaption><strong>${escapeHtml(title)}</strong>` +
+    `<span>${escapeHtml(w + "×" + h)} · ${escapeHtml(fmtSize(size))}${note ? " · " + escapeHtml(note) : ""}</span></figcaption>` +
+    `<div class="disk-side-img">${src ? `<img src="${src}" alt="${escapeHtml(title)}" />` : `<p class="bulk-empty">${escapeHtml(t("disk.preview_big"))}</p>`}</div></figure>`;
+  const gain = d.before.size - d.after.size;
+  return `<div class="health-q-head"><button type="button" class="btn btn-sm btn-ghost" data-disk-act="back">${icon("arrow-back-up")}<span>${escapeHtml(t("disk.back"))}</span></button>` +
+    `<p class="rc-desc"><code>${escapeHtml(d.path)}</code> — ${escapeHtml(t("disk.preview_gain", { saved: fmtSize(gain), pct: diskPct(d.before.size, d.after.size) }))}` +
+    `${d.after.worth ? "" : " " + escapeHtml(t("disk.preview_not_worth"))}</p></div>` +
+    `<div class="disk-compare">${side(t("disk.before"), d.before.size, d.before.width, d.before.height, mediaUrl(d.path), "")}` +
+    `${side(t("disk.after"), d.after.size, d.after.width, d.after.height, d.after.image,
+      d.after.converted ? t(d.after.ext === ".png" ? "disk.tag_to_png" : "disk.tag_to_jpeg") : (d.after.lossy ? t("disk.tag_lossy") : t("disk.tag_lossless")))}</div>` +
+    `<p class="bulk-hint">${escapeHtml(t("disk.preview_note"))}</p>`;
+}
+
+/* Optimizing the ticked pictures. */
+async function diskOptimize(btn) {
+  const rows = diskRows().filter(r => disk.selected.has(r.path));
+  if (!rows.length) { toast(t("health.nothing_ticked"), "info"); return; }
+  const before = rows.reduce((a, r) => a + r.size, 0), after = rows.reduce((a, r) => a + r.new_size, 0);
+  const n = fmtCount(rows.length);
+  const lossy = rows.filter(r => r.lossy).length;
+  const converted = rows.filter(r => r.converted).length;
+  const root = (disk.report.quarantine || {}).root || ".gme-trash";
+  const notes = [t("disk.confirm_gain", { saved: fmtSize(before - after), before: fmtSize(before), after: fmtSize(after) }),
+    t("disk.confirm_originals", { root })];
+  if (lossy) notes.push(t("disk.confirm_lossy", { n: fmtCount(lossy) }));
+  if (converted) notes.push(t(disk.report.profile === "esde" ? "disk.confirm_convert_esde" : "disk.confirm_convert", { n: fmtCount(converted) }));
+  const ok = await askConfirm({ title: t("disk.confirm_title", { n }), showBackup: false, okClass: "btn-accent", okLabel: t("disk.do_optimize", { n }),
+    bodyHtml: healthListHtml(rows.map(r => `${r.path} (${fmtSize(r.size)} → ${fmtSize(r.new_size)})`), notes.map(x => `<p>${escapeHtml(x)}</p>`).join("")) });
+  if (!ok.confirmed || !disk) return;
+  const mine = disk;
+  mine.running = true;
+  document.getElementById("disk-close").hidden = true;
+  document.getElementById("disk-cancel").disabled = true;
+  document.getElementById("disk-rescan").disabled = true;
+  const intro = document.getElementById("disk-intro");
+  setStatus(t("disk.optimizing"));
+  try {
+    const job = await runScanJob("/api/disk/apply", { job: mine.job, paths: rows.map(r => r.path) }, intro, t("disk.optimizing"));
+    mine.running = false;
+    if (!job) { toast(t("disk.done_nothing"), "info"); return; }
+    const r = job.result;
+    mine.run = r;
+    stampMedia(rows.map(x => x.path));
+    markHealthStale();
+    toast(t("disk.done_summary", { n: fmtCount(r.optimized), saved: fmtSize(r.saved), before: fmtSize(r.before), after: fmtSize(r.after) }),
+      r.failed.length ? "warning" : "success");
+    if (r.retagged) { clearHealthCache(); await loadGames(); }
+    if (disk === mine) await scanDisk();
+  } catch (e) {
+    mine.running = false;
+    if (e.code === "scan_stale" && disk === mine) {
+      toast(t("jobs.stale_rescan"), "info");
+      await scanDisk();
+    } else handleError(e);
+  } finally {
+    mine.running = false;
+    if (disk === mine) {
+      document.getElementById("disk-close").hidden = false;
+      document.getElementById("disk-cancel").disabled = false;
+      document.getElementById("disk-rescan").disabled = false;
+      if (disk.report) renderDisk();
+    }
+    setStatus(t("status.done"));
+  }
+}
+
+async function diskUnused(btn) {
+  const u = disk.report.unused;
+  const n = fmtCount(u.files), size = fmtSize(u.bytes);
+  const ask = orphansAsk({ n, size, names: u.rows.map(x => x.path), root: (disk.report.quarantine || {}).root, mode: disk.mode });
+  const ok = await askConfirm(ask);
+  if (!ok.confirmed || !disk) return;
+  const mode = ok.mode || disk.mode;
+  disk.mode = diskMode = mode;
+  const mine = disk;
+  setBusy(btn, true);
+  try {
+    const d = await apiFetch("/api/disk/unused", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job: mine.job, mode, paths: u.rows.map(x => x.path) }),
+    });
+    toast(t("health.done_orphans_" + d.mode, { n: d.orphans, size: fmtSize(d.freed) }) +
+      (d.failed.length ? " · " + t("mediacheck.done_failed", { n: d.failed.length }).replace(/^ · /, "") : ""), d.failed.length ? "warning" : "success");
+    markHealthStale();
+    if (disk === mine) await scanDisk();
+  } catch (e) {
+    if (e.code === "scan_stale" && disk === mine) { toast(t("jobs.stale_rescan"), "info"); await scanDisk(); }
+    else handleError(e);
+  } finally {
+    setBusy(btn, false, { restore: false });
+  }
+}
+
+/* The originals set aside: put back, or deleted for good (frees the space). */
+async function diskBatch(act, id, btn) {
+  if (act === "purge") {
+    const ok = await askConfirm({ title: t("health.purge_title"), bodyHtml: `<p>${escapeHtml(t("disk.free_body"))}</p>`,
+      showBackup: false, okLabel: t("health.purge") });
+    if (!ok.confirmed || !disk) return;
+  }
+  setBusy(btn, true);
+  const mine = disk;
+  try {
+    const d = await apiFetch(`/api/health/quarantine/${act}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
+    });
+    if (act === "restore") {
+      if (d.gamelist_changed) { clearHealthCache(); await loadGames(); }
+      stampMedia(diskRows().map(r => r.path));
+      toast(t("health.restored", { n: d.restored }) + (d.conflicts.length ? " · " + t("health.restore_conflicts", { n: d.conflicts.length }) : ""),
+        d.conflicts.length ? "warning" : "success");
+    } else {
+      toast(t("health.purged", { n: d.deleted }));
+    }
+    markHealthStale();
+    if (!disk || disk !== mine) return;
+    if (disk.run && disk.run.batch === id) disk.run = null;
+    disk.view = "report";
+    await scanDisk();
+    if (disk === mine && disk.report.quarantine.batches && disk.wasQuarantine) await showDiskQuarantine();
+  } catch (e) {
+    handleError(e);
+  } finally {
+    setBusy(btn, false, { restore: false });
+  }
+}
+async function showDiskQuarantine() {
+  const body = document.getElementById("disk-body");
+  disk.view = "quarantine";
+  disk.wasQuarantine = true;
+  body.innerHTML = busyHtml(t("common.loading"), "bulk-empty");
+  try {
+    const d = await apiFetch("/api/health/quarantine");
+    if (!disk || disk.view !== "quarantine") return;
+    const back = `<button type="button" class="btn btn-sm btn-ghost" data-disk-act="back">${icon("arrow-back-up")}<span>${escapeHtml(t("health.back"))}</span></button>`;
+    let html = `<div class="health-q-head">${back}<p class="rc-desc">${escapeHtml(t("health.quarantine_desc"))} <code>${escapeHtml(d.root)}</code></p></div>`;
+    if (!d.batches.length) html += `<p class="bulk-empty">${escapeHtml(t("health.quarantine_empty"))}</p>`;
+    html += d.batches.map(b => `<section class="rc-section health-batch" data-batch="${escapeHtml(b.id)}">` +
+      `<div class="health-head"><span class="rc-head">${icon("archive")}<span class="rc-title">${escapeHtml(b.created ? new Date(b.created).toLocaleString(currentLocale || "fr") : b.id)}</span>` +
+      `<span class="rc-count">${escapeHtml(t("health.batch_files", { n: fmtCount(b.count), size: fmtSize(b.bytes) }))}</span>` +
+      (b.kind === "optimize" ? `<span class="ov-chip">${escapeHtml(t("disk.batch_optimized", { saved: fmtSize(b.saved) }))}</span>` : "") + `</span>` +
+      `<div class="health-actions"><button type="button" class="btn btn-sm btn-accent" data-disk-act="restore" data-disk-batch="${escapeHtml(b.id)}">${icon("arrow-back-up")}<span>${escapeHtml(t("health.restore"))}</span></button>` +
+      `<button type="button" class="btn btn-sm btn-danger" data-disk-act="purge" data-disk-batch="${escapeHtml(b.id)}">${icon("trash")}<span>${escapeHtml(t("health.purge"))}</span></button></div></div>` +
+      `<div class="rc-list">${b.files.map(f => `<div class="rc-row health-row no-tick"><span class="rc-name">${escapeHtml(f.split("/").pop())}</span><code class="rc-path">${escapeHtml(f)}</code><span></span><span></span></div>`).join("")}` +
+      (b.count > b.files.length ? `<p class="rc-more">${escapeHtml(t("romcheck.more", { n: fmtCount(b.count - b.files.length) }))}</p>` : "") +
+      `</div></section>`).join("");
+    body.innerHTML = html;
+    document.getElementById("disk-footnote").hidden = true;
+  } catch (e) {
+    handleError(e);
+  }
+}
+
+document.getElementById("btn-disk").addEventListener("click", () => openDisk());
+document.getElementById("disk-close").addEventListener("click", closeDisk);
+document.getElementById("disk-cancel").addEventListener("click", closeDisk);
+document.getElementById("disk-rescan").addEventListener("click", () => { if (disk && !disk.running) { disk.view = "report"; disk.wasQuarantine = false; scanDisk(); } });
+document.getElementById("disk-quarantine").addEventListener("click", () => { if (disk && disk.report) showDiskQuarantine(); });
+document.getElementById("disk-modal").addEventListener("click", e => { if (e.target.id === "disk-modal") closeDisk(); });
+document.getElementById("disk-body").addEventListener("toggle", e => {
+  if (e.target.id === "disk-settings" && disk) disk.settingsOpen = e.target.open;
+}, true);
+document.getElementById("disk-body").addEventListener("change", e => {
+  if (!disk) return;
+  if (e.target.name === "disk-mode") {
+    disk.mode = diskMode = e.target.value;
+    renderDisk();
+    const again = document.querySelector(`input[name="disk-mode"][value="${disk.mode}"]`);
+    if (again) again.focus();
+    return;
+  }
+  const rows = diskRows();
+  if (e.target.dataset.diskAll !== undefined) {
+    if (e.target.checked) rows.forEach(r => disk.selected.add(r.path)); else disk.selected.clear();
+  } else if (e.target.dataset.diskRow !== undefined) {
+    if (e.target.checked) disk.selected.add(e.target.value); else disk.selected.delete(e.target.value);
+  } else return;
+  const focus = e.target.dataset.diskAll !== undefined ? "[data-disk-all]" : `[data-disk-row][value="${CSS.escape(e.target.value)}"]`;
+  const scroll = document.getElementById("disk-body").scrollTop;
+  renderDisk();
+  document.getElementById("disk-body").scrollTop = scroll;
+  const again = document.querySelector(focus);
+  if (again) again.focus();
+});
+document.getElementById("disk-body").addEventListener("click", e => {
+  if (!disk) return;
+  const act = e.target.closest("[data-disk-act]");
+  if (!act) return;
+  const what = act.dataset.diskAct;
+  if (what === "optimize") diskOptimize(act);
+  else if (what === "preview") diskPreview(act.dataset.diskPath, act);
+  else if (what === "unused") diskUnused(act);
+  else if (what === "back") { disk.view = "report"; disk.wasQuarantine = false; renderDisk(); }
+  else if (what === "restore") diskBatch("restore", act.dataset.diskBatch, act);
+  else if (what === "purge" || what === "free") diskBatch("purge", act.dataset.diskBatch, act);
+  else if (what === "settings-apply") { disk.opts = diskReadOptions(); disk.settingsOpen = true; scanDisk(); }
+  else if (what === "settings-reset") { disk.opts = JSON.parse(JSON.stringify(disk.defaults)); disk.settingsOpen = true; scanDisk(); }
+});
+async function openSystemDisk(xml, trigger) {
+  if (!window.__gmeXmlPath || recentKey(window.__gmeXmlPath) !== recentKey(xml)) {
+    await openSystem(xml, trigger);
+    if (!window.__gmeXmlPath || recentKey(window.__gmeXmlPath) !== recentKey(xml)) return;
+  }
+  closeOverview();
+  openDisk();
+}
 
 /* --- Batch scrape (Actions › Scrape in batch, or the selection bar) ----------
  * The ticked games, else the games shown in the list, one after the other with
@@ -7219,6 +7674,7 @@ function ovTotalsHtml(systems) {
     card("alert-triangle", t("overview.col_roms_missing"), fmtCount(sum("roms_missing")), "", sum("roms_missing") > 0) +
     card("file", t("overview.col_roms_unlisted"), fmtCount(sum("roms_unlisted")), "", false) +
     card("trash", t("health.cat_orphans"), fmtCount(sum("orphans")), sum("orphan_bytes") ? fmtSize(sum("orphan_bytes")) : "", sum("orphans") > 0) +
+    card("database", t("disk.card_total"), fmtSize(sum("disk_bytes")), sum("heavy_images") ? t("disk.ov_heavy", { n: fmtCount(sum("heavy_images")), size: fmtSize(sum("heavy_bytes")) }) : "", false) +
     `</div>`;
 }
 function ovHeader(key, label, title) {
@@ -7237,7 +7693,9 @@ function ovRowHtml(s, fields, current) {
       (s.profile === "esde" ? `<span class="ov-chip is-esde" title="${escapeHtml(t("esde.chip_title"))}">ES-DE</span>` : "") +
       (isCurrent ? `<span class="ov-chip is-current">${escapeHtml(t("overview.current"))}</span>` : "") +
       (s.error ? "" : `<button type="button" class="btn btn-icon btn-sm ov-health" data-ov-health="${escapeHtml(s.xml)}"` +
-        ` title="${escapeHtml(t("health.ov_title", { system: s.label }))}" aria-label="${escapeHtml(t("health.ov_title", { system: s.label }))}">${icon("activity-heartbeat")}</button>`);
+        ` title="${escapeHtml(t("health.ov_title", { system: s.label }))}" aria-label="${escapeHtml(t("health.ov_title", { system: s.label }))}">${icon("activity-heartbeat")}</button>` +
+        `<button type="button" class="btn btn-icon btn-sm ov-health ov-disk" data-ov-disk="${escapeHtml(s.xml)}"` +
+        ` title="${escapeHtml(t("disk.ov_title", { system: s.label }))}" aria-label="${escapeHtml(t("disk.ov_title", { system: s.label }))}">${icon("arrows-minimize")}</button>`);
   } else {
     first = `<span class="ov-open is-static">${name}</span>`;
   }
@@ -7247,13 +7705,13 @@ function ovRowHtml(s, fields, current) {
     ` aria-label="${escapeHtml(t("multibatch.pick", { system: s.label }))}" />` : ""}</td>`;
   if (!s.xml) {
     return `<tr class="is-no-xml">${pick}<td class="ov-system">${first}</td>` +
-      `<td colspan="${4 + OV_MEDIA.length + OV_META.length}" class="ov-note"><span class="ov-chip">${escapeHtml(t("overview.no_gamelist"))}</span>` +
+      `<td colspan="${5 + OV_MEDIA.length + OV_META.length}" class="ov-note"><span class="ov-chip">${escapeHtml(t("overview.no_gamelist"))}</span>` +
       `<span>${escapeHtml(t("overview.roms_count", { n: fmtCount(s.roms_unlisted || 0) }))}</span>` +
       (s.roms_unlisted ? `<button type="button" class="btn btn-sm" data-ov-create="${escapeHtml(s.path)}" title="${escapeHtml(t("overview.create_title"))}">${icon("folder-plus")}<span>${escapeHtml(t("overview.create"))}</span></button>` : "") +
       `</td></tr>`;
   }
   if (s.error) {
-    return `<tr class="is-error">${pick}<td class="ov-system">${first}</td><td colspan="${4 + OV_MEDIA.length + OV_META.length}" class="ov-note">` +
+    return `<tr class="is-error">${pick}<td class="ov-system">${first}</td><td colspan="${5 + OV_MEDIA.length + OV_META.length}" class="ov-note">` +
       `<span class="ov-chip is-error" title="${escapeHtml(s.error_detail || "")}">${icon("alert-circle")}${escapeHtml(t("overview." + s.error))}</span></td></tr>`;
   }
   const num = (n, warn) => `<td class="ov-num${warn && n ? " is-warn" : ""}">${n ? fmtCount(n) : `<span class="ov-zero">0</span>`}</td>`;
@@ -7270,7 +7728,8 @@ function ovRowHtml(s, fields, current) {
   const meta = OV_META.map(([k]) => `<td class="ov-num">${s.meta_missing[k] ? fmtCount(s.meta_missing[k]) : `<span class="ov-zero">0</span>`}</td>`).join("");
   const cls = [isCurrent ? "is-current" : "", picked ? "is-picked" : ""].filter(Boolean).join(" ");
   return `<tr${cls ? ` class="${cls}"` : ""}>${pick}<td class="ov-system">${first}</td>${num(s.games)}${num(s.roms_missing, true)}${num(s.roms_unlisted)}${media}${meta}` +
-    `<td class="ov-num${s.orphans ? " is-warn" : ""}" title="${escapeHtml(s.orphan_bytes ? fmtSize(s.orphan_bytes) : "")}">${s.orphans ? fmtCount(s.orphans) : `<span class="ov-zero">0</span>`}</td></tr>`;
+    `<td class="ov-num${s.orphans ? " is-warn" : ""}" title="${escapeHtml(s.orphan_bytes ? fmtSize(s.orphan_bytes) : "")}">${s.orphans ? fmtCount(s.orphans) : `<span class="ov-zero">0</span>`}</td>` +
+    `<td class="ov-num ov-disk-size" title="${escapeHtml(s.heavy_images ? t("disk.ov_heavy", { n: fmtCount(s.heavy_images), size: fmtSize(s.heavy_bytes) }) : "")}">${s.disk_bytes ? escapeHtml(fmtSize(s.disk_bytes)) : `<span class="ov-zero">0</span>`}</td></tr>`;
 }
 function renderOverview() {
   const d = overview.data;
@@ -7310,6 +7769,7 @@ function renderOverview() {
     fields.map(f => ovHeader("media:" + f.key, f.label, t("overview.col_media_title", { media: f.label }))).join("") +
     OV_META.map(([k, label]) => ovHeader("meta:" + k, t(label))).join("") +
     ovHeader("orphans", t("health.cat_orphans"), t("health.col_orphans_title")) +
+    ovHeader("disk_bytes", t("disk.col_disk"), t("disk.col_disk_title")) +
     `</tr></thead><tbody>${ovSorted(systems).map(s => ovRowHtml(s, fields, current)).join("")}</tbody></table></div>`;
   body.innerHTML = html;
   const wrap = body.querySelector(".overview-table-wrap");
@@ -7436,6 +7896,8 @@ document.getElementById("overview-modal").addEventListener("click", e => {
   }
   const healthBtn = e.target.closest("[data-ov-health]");
   if (healthBtn) { openSystemHealth(healthBtn.dataset.ovHealth, healthBtn); return; }
+  const diskBtn = e.target.closest("[data-ov-disk]");
+  if (diskBtn) { openSystemDisk(diskBtn.dataset.ovDisk, diskBtn); return; }
   const open = e.target.closest("[data-ov-open]");
   if (open) { openSystem(open.dataset.ovOpen, open); return; }
   const create = e.target.closest("[data-ov-create]");
@@ -8167,7 +8629,7 @@ async function runScanJob(url, body, host, label) {
   }
   if (job.state === "done" && !("result" in job)) job = (await apiFetch(`/api/jobs/${job.id}`)).job;
   if (job.state === "done") return job;
-  if (job.state === "stopped") return null;
+  if (job.state === "stopped") return job.result != null ? { ...job, stopped: true } : null;   // a writing job tells what it did
   throw new Error(job.error || t("errors.internal", { status: 500 }));
 }
 /** Stop the scans in progress (their dialog was closed). */

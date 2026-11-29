@@ -43,6 +43,7 @@ Version documentée : **1.8.0**
 - Rapide sur de très grosses listes (30 000 jeux MAME s’ouvrent en une seconde environ)
 - Badge système dans l’en-tête
 - **Contrôle de santé** d’un gamelist : médias à relier, manquants, chemins cassés, entrées sans ROM, médias inutilisés et infos incomplètes en un écran, avec des corrections confirmées, sauvegardées et annulables ; les médias inutilisés vont en **quarantaine restaurable** (`.gme-trash`) par défaut. La vue multi-systèmes compte les médias inutilisés de chaque système
+- **Nettoyage de l’espace disque** : taille des médias par type et par système, plus gros fichiers, images trop lourdes détectées (taille visée par type + seuil de poids, réglables) et allégées (réduction sans agrandir, recompression, conversion JPEG optionnelle des photos opaques, jamais des images transparentes), avec aperçu avant → après et gain estimé ; les originaux vont en quarantaine restaurable, le travail tourne en arrière-plan avec **Arrêter**, et le gamelist suit si l’extension change (annulable)
 
 ## Session
 

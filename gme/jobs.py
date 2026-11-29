@@ -65,6 +65,7 @@ class Job:
         self.stamp = gamelist_stamp()
         self.bound = True       # tied to the open gamelist (an update download is not)
         self.unit = ""          # "MB": done / total are megabytes
+        self.keep_result = False    # a job that writes: its summary stays after Stop
         self.stop_event = threading.Event()
 
     def tick(self, done=None, total=None, current=None, phase=None):
@@ -89,7 +90,7 @@ class Job:
                "elapsed": round((self.finished or time.time()) - self.started, 2)}
         if self.unit:
             out["unit"] = self.unit
-        if with_result and self.state == "done":
+        if with_result and (self.state == "done" or (self.state == "stopped" and self.result is not None)):
             out["result"] = self.result
         return out
 
@@ -118,6 +119,8 @@ def start(kind, fn, params=None, bound=True, unit=""):
                 result = fn(job)
                 if job.stop_event.is_set():
                     job.state = "stopped"
+                    if job.keep_result:         # what a stopped writing job did is told, not hidden
+                        job.result = result
                 elif job.bound and job.stamp[0] != xml_store.SESSION_ID:
                     job.state, job.error = "error", st("server.stale_gamelist")
                 else:
