@@ -2058,7 +2058,7 @@ document.addEventListener("keydown", e => {
     return;
   }
   for (const [id, close] of [["imgedit-modal", () => closeImageEditor()], ["bulk-modal", () => closeBulk()], ["stats-modal", () => closeStats()], ["mbatch-modal", () => closeMultiBatch()], ["overview-modal", () => closeOverview()],
-    ["health-modal", () => closeHealth()], ["disk-modal", () => closeDisk()], ["dat-modal", () => closeDatTool()], ["newgl-modal", () => closeNewGamelist()]]) {
+    ["health-modal", () => closeHealth()], ["disk-modal", () => closeDisk()], ["m3u-modal", () => closeM3u()], ["dat-modal", () => closeDatTool()], ["newgl-modal", () => closeNewGamelist()]]) {
     const el = document.getElementById(id);
     if (el && el.classList.contains("open")) {
       if (e.key === "Escape") {
@@ -2217,7 +2217,7 @@ document.addEventListener("keydown", e => {
 /* --- Dialogs: Tab stays inside the open one -----------------------------------
  * The page behind a dialog cannot be reached with the keyboard. The confirm
  * dialog can open above another one, so it is looked at first. */
-const DIALOG_IDS = ["confirm-modal", "media-lightbox", "ss-modal", "batch-modal", "check-modal", "health-modal", "disk-modal", "backups-modal", "bulk-modal",
+const DIALOG_IDS = ["confirm-modal", "media-lightbox", "ss-modal", "batch-modal", "check-modal", "health-modal", "disk-modal", "m3u-modal", "backups-modal", "bulk-modal",
   "imgedit-modal", "stats-modal", "mbatch-modal", "overview-modal", "dat-modal", "newgl-modal", "open-gamelist-modal",
   "settings-modal", "about-modal"];
 function topDialog() {
@@ -2539,7 +2539,7 @@ document.getElementById("btn-required-media").addEventListener("click", () => op
 /* --- Actions on the whole gamelist (app bar ⋯ menu) ----------------------- */
 setupMenu("actions-menu", "btn-actions");
 function setGamelistActionsEnabled(on) {
-  ["btn-bulk", "btn-stats", "btn-batch-scrape", "btn-manual-backup", "btn-backup-history", "btn-fill-arcade", "btn-rom-check", "btn-dat-tool", "btn-media-check", "btn-health", "btn-disk"].forEach(id => {
+  ["btn-bulk", "btn-stats", "btn-batch-scrape", "btn-manual-backup", "btn-backup-history", "btn-fill-arcade", "btn-rom-check", "btn-dat-tool", "btn-media-check", "btn-health", "btn-disk", "btn-m3u"].forEach(id => {
     document.getElementById(id).disabled = !on;
   });
 }
@@ -3984,6 +3984,236 @@ document.getElementById("disk-body").addEventListener("click", e => {
   else if (what === "settings-apply") { disk.opts = diskReadOptions(); disk.settingsOpen = true; scanDisk(); }
   else if (what === "settings-reset") { disk.opts = JSON.parse(JSON.stringify(disk.defaults)); disk.settingsOpen = true; scanDisk(); }
 });
+/* --- Multi-disc games: create the .m3u playlists (Actions › Create the .m3u) ---
+ * gme/m3u.py finds the discs of one game (same folder, same name but the
+ * "(Disc 1)" / "(Disk 2 of 3)" tag) in the whole system, or for the ticked games
+ * only (the other discs of their set come along: a playlist holds the whole
+ * game). Each set shows its playlist, the discs in order and what the gamelist
+ * will get; the sets that cannot get a correct playlist are explained, never
+ * written. The user ticks the sets, confirms, and the server writes the files
+ * and the gamelist once (backup, undo step).
+ */
+let m3u = null;      // { report, job, paths, selected:Set, overwrite:Set, running }
+
+function m3uTodo() { return m3u && m3u.report ? m3u.report.groups.filter(g => g.todo) : []; }
+/* A playlist that exists with other content is only replaced once "Replace" is ticked. */
+function m3uEligible() { return m3uTodo().filter(g => g.status !== "conflict" || m3u.overwrite.has(g.m3u)); }
+function m3uPicked() { return m3uEligible().filter(g => m3u.selected.has(g.m3u)); }
+
+async function openM3u(useSelection) {
+  if (!(await confirmLeaveEditor())) return;
+  let paths = null;
+  if (useSelection) {
+    paths = games.filter(g => selection.has(g.path)).map(g => g.path);
+    if (!paths.length) { toast(t("m3u.select_none"), "info"); return; }
+  }
+  m3u = { report: null, job: null, paths, selected: new Set(), overwrite: new Set(), running: false };
+  document.getElementById("m3u-stats").innerHTML = "";
+  document.getElementById("m3u-body").innerHTML = "";
+  document.getElementById("m3u-apply").disabled = true;
+  document.getElementById("m3u-modal").classList.add("open");
+  document.getElementById("m3u-close").focus();
+  await scanM3u();
+}
+async function scanM3u() {
+  const mine = m3u;
+  const intro = document.getElementById("m3u-intro");
+  intro.innerHTML = busyHtml(t("m3u.scanning"), "", "span");
+  document.getElementById("m3u-rescan").disabled = true;
+  setStatus(t("m3u.scanning"));
+  try {
+    const job = await runScanJob("/api/m3u/scan", mine.paths ? { paths: mine.paths } : {}, intro, t("m3u.scanning"));
+    if (m3u !== mine) return;
+    if (!job) { closeM3u(); return; }
+    mine.report = job.result;
+    mine.job = job.id;
+    mine.selected = new Set(job.result.groups.filter(g => g.todo && g.status !== "conflict").map(g => g.m3u));
+    mine.overwrite = new Set();
+    renderM3u();
+    setStatus(t("status.done"));
+  } catch (e) {
+    handleError(e);
+    if (m3u === mine) closeM3u();
+  } finally {
+    if (m3u === mine) document.getElementById("m3u-rescan").disabled = false;
+  }
+}
+function closeM3u() {
+  if (m3u && m3u.running) return;
+  document.getElementById("m3u-modal").classList.remove("open");
+  stopScanJobs();
+  m3u = null;
+}
+
+function renderM3u() {
+  if (!m3u || !m3u.report) return;
+  const r = m3u.report;
+  const system = (currentSystem && (currentSystem.label || currentSystem.folder)) || baseName(r.base_dir);
+  const intro = r.selection
+    ? t("m3u.intro_selection", { system, n: fmtCount(r.selection.games), matched: fmtCount(r.groups.length + r.problems.length) })
+    : t("m3u.intro_system", { system, n: fmtCount(r.games) });
+  const notes = [];
+  if (r.arcade) notes.push(t("m3u.arcade"));
+  if (r.esde) notes.push(t("m3u.esde"));
+  document.getElementById("m3u-intro").innerHTML = escapeHtml(intro) +
+    notes.map(n => ` <span class="health-note">${escapeHtml(n)}</span>`).join("");
+  const todo = m3uTodo();
+  const done = r.groups.length - todo.length;
+  const discs = r.groups.reduce((a, g) => a + g.discs.length, 0);
+  document.getElementById("m3u-stats").innerHTML =
+    diskCard("disc", t("m3u.card_todo"), fmtCount(todo.length), "", false) +
+    diskCard("circle-check", t("m3u.card_done"), fmtCount(done), "", false) +
+    diskCard("stack-2", t("m3u.card_discs"), fmtCount(discs), "", false) +
+    diskCard("alert-triangle", t("m3u.card_problems"), fmtCount(r.problems.length), "", r.problems.length > 0);
+  const body = document.getElementById("m3u-body");
+  const top = body.scrollTop;
+  body.innerHTML = m3uGroupsHtml() + m3uProblemsHtml();
+  body.scrollTop = top;
+  const picked = m3uPicked().length;
+  document.getElementById("m3u-apply").disabled = !picked || m3u.running;
+  document.getElementById("m3u-apply-label").textContent = picked ? t("m3u.apply_n", { n: fmtCount(picked) }) : t("m3u.apply");
+}
+
+function m3uDiscsHtml(g) {
+  return `<ol class="m3u-discs">${g.discs.map(d => {
+    const chips = [`<span class="ov-chip">${escapeHtml(d.label)}</span>`];
+    if (!d.in_gamelist) chips.push(`<span class="ov-chip">${escapeHtml(t("m3u.not_listed"))}</span>`);
+    if (!d.selected) chips.push(`<span class="ov-chip is-current">${escapeHtml(t("m3u.not_selected"))}</span>`);
+    return `<li><code>${escapeHtml(d.file)}</code> ${chips.join("")}</li>`;
+  }).join("")}</ol>`;
+}
+function m3uStatusChip(g) {
+  const key = { new: "m3u.status_new", exists: "m3u.status_exists", covered: "m3u.status_covered", conflict: "m3u.status_conflict" }[g.status];
+  const cls = g.status === "conflict" ? " is-error" : (g.status === "new" ? " is-current" : "");
+  return `<span class="ov-chip${cls}">${escapeHtml(t(key, { file: g.file }))}</span>`;
+}
+function m3uEntryLine(g) {
+  const name = g.entry_name || g.name;
+  if (g.entry === "add") return g.source ? t("m3u.entry_add", { name, source: g.source }) : t("m3u.entry_add_bare", { name });
+  if (g.entry === "fill") return t("m3u.entry_fill", { name, source: g.source });
+  return t("m3u.entry_ok", { name });
+}
+function m3uGroupsHtml() {
+  const r = m3u.report, rows = r.groups;
+  const eligible = m3uEligible();
+  const hide = document.getElementById("m3u-hide").checked;
+  const allOn = eligible.length && eligible.every(g => m3u.selected.has(g.m3u));
+  const head = `<div class="health-head"><label class="rc-head">` +
+    (eligible.length ? `<input type="checkbox" data-m3u-all${allOn ? " checked" : ""} aria-label="${escapeHtml(t("health.tick_all"))}" />` : "") +
+    `${icon("disc")}<span class="rc-title">${escapeHtml(t("m3u.groups_title"))}</span><span class="rc-count">${fmtCount(rows.length)}</span></label></div>`;
+  if (!rows.length) {
+    return `<section class="rc-section" data-kind="groups">${head}<p class="bulk-empty">${escapeHtml(t(r.selection ? "m3u.none_selection" : "m3u.none"))}</p></section>`;
+  }
+  const cards = rows.slice(0, CHECK_MAX_ROWS).map(g => {
+    const lines = [];
+    lines.push(`<li>${icon("list-details")}<span>${escapeHtml(m3uEntryLine(g))}</span></li>`);
+    if (g.hide.length) lines.push(`<li>${icon("eye-off")}<span>${escapeHtml(hide ? t("m3u.hide_n", { n: fmtCount(g.hide.length) }) : t("m3u.hide_off"))}</span></li>`);
+    if (g.ignored && g.ignored.length) lines.push(`<li>${icon("alert-circle")}<span>${escapeHtml(t("m3u.ignored", { files: g.ignored.join(", ") }))}</span></li>`);
+    if (g.warnings.includes("order")) lines.push(`<li>${icon("alert-triangle")}<span>${escapeHtml(t("m3u.warn_order"))}</span></li>`);
+    const conflict = g.status === "conflict" ?
+      `<div class="m3u-existing"><p>${escapeHtml(t("m3u.existing", { file: g.file }))}</p><pre>${escapeHtml((g.existing || []).join("\n"))}</pre>` +
+      `<label class="rc-option"><input type="checkbox" data-m3u-overwrite value="${escapeHtml(g.m3u)}"${m3u.overwrite.has(g.m3u) ? " checked" : ""} />` +
+      `<span>${escapeHtml(t("m3u.overwrite"))}</span></label></div>` : "";
+    return `<div class="m3u-group${g.todo ? "" : " is-done"}" data-m3u-group="${escapeHtml(g.m3u)}">` +
+      `<div class="m3u-group-head">` +
+      (g.todo ? `<input type="checkbox" data-m3u-row value="${escapeHtml(g.m3u)}"${m3u.selected.has(g.m3u) ? " checked" : ""}` +
+        `${g.status === "conflict" && !m3u.overwrite.has(g.m3u) ? " disabled" : ""} aria-label="${escapeHtml(g.file)}" />`
+        : `<span class="m3u-ok">${icon("circle-check")}</span>`) +
+      `<strong class="m3u-file">${escapeHtml(g.file)}</strong>` +
+      (g.folder !== "./" ? `<code class="rc-path">${escapeHtml(g.folder)}</code>` : "") + m3uStatusChip(g) + `</div>` +
+      m3uDiscsHtml(g) + `<ul class="m3u-effects">${lines.join("")}</ul>${conflict}</div>`;
+  }).join("");
+  const more = rows.length > CHECK_MAX_ROWS ? `<p class="rc-more">${escapeHtml(t("romcheck.more", { n: fmtCount(rows.length - CHECK_MAX_ROWS) }))}</p>` : "";
+  return `<section class="rc-section" data-kind="groups">${head}<p class="rc-desc">${escapeHtml(t("m3u.groups_desc"))}</p>` +
+    `<div class="m3u-groups">${cards}${more}</div></section>`;
+}
+function m3uProblemsHtml() {
+  const list = m3u.report.problems;
+  if (!list.length) return "";
+  const cards = list.slice(0, CHECK_MAX_ROWS).map(g =>
+    `<div class="m3u-group is-problem" data-m3u-problem="${escapeHtml(g.problem)}"><div class="m3u-group-head">` +
+    `<span class="m3u-warn">${icon("alert-triangle")}</span><strong class="m3u-file">${escapeHtml(g.name)}</strong>` +
+    (g.folder !== "./" ? `<code class="rc-path">${escapeHtml(g.folder)}</code>` : "") + `</div>` +
+    `<p class="rc-desc">${escapeHtml(t("m3u.problem_" + g.problem, { file: g.other || "" }))}</p>` + m3uDiscsHtml(g) + `</div>`).join("");
+  return `<section class="rc-section" data-kind="problems"><div class="health-head"><span class="rc-head">${icon("alert-triangle")}` +
+    `<span class="rc-title">${escapeHtml(t("m3u.problems_title"))}</span><span class="rc-count">${fmtCount(list.length)}</span></span></div>` +
+    `<p class="rc-desc">${escapeHtml(t("m3u.problems_desc"))}</p><div class="m3u-groups">${cards}</div></section>`;
+}
+
+/* The confirmation lists exactly what is written: each file and its lines,
+ * the gamelist entry, the disc entries hidden. */
+async function applyM3u() {
+  const picked = m3uPicked();
+  if (!picked.length) { toast(t("health.nothing_ticked"), "info"); return; }
+  const hide = document.getElementById("m3u-hide").checked;
+  const n = fmtCount(picked.length);
+  const shown = picked.slice(0, 20);
+  const html = `<div class="m3u-confirm">${shown.map(g => {
+    const what = g.status === "new" ? "m3u.confirm_new" : g.status === "conflict" ? "m3u.confirm_replace" : "m3u.confirm_keep";
+    const items = [`<li>${escapeHtml(m3uEntryLine(g))}</li>`];
+    if (hide && g.hide.length) items.push(`<li>${escapeHtml(t("m3u.confirm_hide", { paths: g.hide.join(", ") }))}</li>`);
+    return `<div class="m3u-confirm-group"><p><strong>${escapeHtml(g.m3u)}</strong> · ${escapeHtml(t(what))}</p>` +
+      (g.status === "new" || g.status === "conflict" ? `<pre>${escapeHtml(g.lines.join("\n"))}</pre>` : "") + `<ul>${items.join("")}</ul></div>`;
+  }).join("")}</div>` +
+    (picked.length > shown.length ? `<p class="bulk-hint">${escapeHtml(t("romcheck.more", { n: fmtCount(picked.length - shown.length) }))}</p>` : "") +
+    `<p class="bulk-hint">${escapeHtml(t("m3u.confirm_note"))}</p>`;
+  const ok = await askConfirm({ title: t("m3u.confirm_title", { n }), bodyHtml: html, okClass: "btn-accent", okLabel: t("m3u.apply_n", { n }) });
+  if (!ok.confirmed || !m3u) return;
+  const mine = m3u;
+  mine.running = true;
+  const btn = document.getElementById("m3u-apply");
+  setBusy(btn, true);
+  setStatus(t("m3u.applying"));
+  try {
+    const d = await apiFetch("/api/m3u/apply", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job: mine.job, create: picked.map(g => g.m3u), overwrite: picked.filter(g => g.status === "conflict").map(g => g.m3u),
+        hide, backup: ok.backup }),
+    });
+    const msg = t("m3u.done", { written: fmtCount(d.written), added: fmtCount(d.added), hidden: fmtCount(d.hidden) }) +
+      (d.skipped.length ? " · " + t("m3u.done_skipped", { n: fmtCount(d.skipped.length) }) : "");
+    toast(msg, d.skipped.length ? "warning" : "success");
+    markHealthStale();
+    if (d.added || d.filled || d.hidden) { clearHealthCache(); await loadGames(); }
+    mine.running = false;
+    if (m3u === mine) await scanM3u();
+  } catch (e) {
+    mine.running = false;
+    if (e.code === "scan_stale" && m3u === mine) { toast(t("jobs.stale_rescan"), "info"); await scanM3u(); }
+    else handleError(e);
+  } finally {
+    mine.running = false;
+    setBusy(btn, false, { restore: false });
+    if (m3u === mine && m3u.report) renderM3u();
+    setStatus(t("status.done"));
+  }
+}
+
+document.getElementById("btn-m3u").addEventListener("click", () => openM3u(false));
+document.getElementById("btn-m3u-selection").addEventListener("click", () => openM3u(true));
+document.getElementById("m3u-close").addEventListener("click", closeM3u);
+document.getElementById("m3u-cancel").addEventListener("click", closeM3u);
+document.getElementById("m3u-rescan").addEventListener("click", () => { if (m3u && !m3u.running) scanM3u(); });
+document.getElementById("m3u-apply").addEventListener("click", applyM3u);
+document.getElementById("m3u-hide").addEventListener("change", () => renderM3u());
+document.getElementById("m3u-modal").addEventListener("click", e => { if (e.target.id === "m3u-modal") closeM3u(); });
+document.getElementById("m3u-body").addEventListener("change", e => {
+  if (!m3u) return;
+  const el = e.target;
+  if (el.dataset.m3uAll !== undefined) {
+    if (el.checked) m3uEligible().forEach(g => m3u.selected.add(g.m3u)); else m3u.selected.clear();
+  } else if (el.dataset.m3uRow !== undefined) {
+    if (el.checked) m3u.selected.add(el.value); else m3u.selected.delete(el.value);
+  } else if (el.dataset.m3uOverwrite !== undefined) {
+    if (el.checked) { m3u.overwrite.add(el.value); m3u.selected.add(el.value); } else { m3u.overwrite.delete(el.value); m3u.selected.delete(el.value); }
+  } else return;
+  const attr = el.dataset.m3uAll !== undefined ? "[data-m3u-all]" :
+    `[${el.dataset.m3uRow !== undefined ? "data-m3u-row" : "data-m3u-overwrite"}][value="${CSS.escape(el.value)}"]`;
+  renderM3u();
+  const again = document.querySelector("#m3u-body " + attr);
+  if (again) again.focus();
+});
+
 async function openSystemDisk(xml, trigger) {
   if (!window.__gmeXmlPath || recentKey(window.__gmeXmlPath) !== recentKey(xml)) {
     await openSystem(xml, trigger);

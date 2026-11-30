@@ -135,6 +135,7 @@ Pour tout le gamelist :
 
 - **Contrôle de santé** : un bilan du gamelist en un écran, voir [Contrôle de santé](#contrôle-de-santé)
 - **Nettoyage de l’espace disque** : taille des médias, images trop lourdes à alléger, médias inutilisés, voir [Nettoyage de l’espace disque](#nettoyage-de-lespace-disque)
+- **Créer les .m3u** (aussi le bouton disque de la barre de sélection, pour les jeux cochés) : une playlist par jeu multi-disques, voir [Créer les .m3u](#créer-les-m3u)
 - **Scraper par lot** : les jeux cochés dans la liste, sinon tous ceux affichés ; voir [Scrapers](Scrapers#scraper-par-lot)
 - **Modifier en masse** (aussi le crayon de la barre de sélection) : sur les jeux cochés, affichés ou tous, avec un **aperçu** avant → après obligatoire, une sauvegarde datée avant d’appliquer et **Annuler** dans la notification :
   - *Champ* : une valeur pour genre, développeur, éditeur, date, note, joueurs, langue, région, famille, système arcade, favori / caché / enfant
@@ -199,6 +200,22 @@ ES-DE : les médias sont trouvés par le nom de la ROM, il n’y a donc ni lien 
 - Réseau : sur un partage réseau (Batocera, RetroPie…), les fichiers sont remplacés de façon atomique sur le partage et Batocera ne recharge ses gamelists qu'une fois ; la sauvegarde reste en local
 
 Limites : un PNG de photo bruitée gagne peu sans perte (choisis *256 couleurs* ou la conversion en JPEG) ; les WebP sont recompressés avec perte ; seuls les fichiers du dossier de médias du système sont modifiés ; les vidéos ne sont que comptées.
+
+## Créer les .m3u
+
+*Actions › Créer les .m3u* regroupe les jeux en plusieurs disques du système ; avec des jeux cochés, le bouton disque de la barre de sélection ne traite que ces jeux. RetroBat (comme Batocera) demande, pour un jeu multi-disques, un fichier texte `.m3u` qui liste les disques : il n’affiche alors que le `.m3u`, et l’émulateur passe au disque suivant.
+
+- **Détection** : les fichiers ROM du dossier (comme *Vérifier les ROMs* : dossiers de médias, pistes des `.cue` / `.gdi` et disques CHD des romsets arcade ignorés) dont le nom porte un numéro de disque — `(Disc 1)`, `[Disc 01]`, `(Disk 2 of 3)`, `(Disk 1 of 2)(Side B)`, `(Disc A)`, `(Disc II)`, `(Disc One)`, `(CD2)` ou ` - Disc 1` à la fin du nom — et qui ont, sans ce numéro, le même nom, le même dossier et la même extension. Le mot « Disc » dans un titre sans numéro ne compte pas
+- **Nom** : celui des disques sans la mention du disque, les autres mentions gardées : `Final Fantasy VII (USA) (Disc 1).chd` → `Final Fantasy VII (USA).m3u`
+- **Contenu**, comme dans la documentation RetroBat et Batocera : le fichier est écrit **à côté des disques** (aussi dans le sous-dossier d’un jeu), une ligne par disque dans l’ordre, **le nom du fichier seul** (sans `./` ni dossier : sinon les disques ne sont plus masqués), le `.cue` ou le `.gdi` et jamais les pistes `.bin`, en UTF-8 sans BOM avec des fins de ligne LF
+- **Sélection** : les autres disques du même jeu présents dans le dossier sont ajoutés (marqués *non coché*), car un `.m3u` incomplet bloquerait le jeu au changement de disque
+- **Gamelist** : une entrée pour le `.m3u` (nom sans « Disc 1 ») qui reprend les infos et médias de l’entrée de disque la plus complète (Disc 1 à égalité) ; une entrée `.m3u` existante est seulement complétée, rien n’est remplacé. Les entrées des disques reçoivent `<hidden>true</hidden>` (option *Masquer les disques dans le gamelist*, cochée par défaut) : elles restent, avec leurs médias, et réapparaissent en décochant « caché »
+- **Aperçu** : chaque jeu montre son `.m3u`, ses disques dans l’ordre, les disques absents du gamelist, l’entrée ajoutée ou complétée et les entrées masquées ; tu coches ceux à créer. La confirmation liste chaque fichier avec ses lignes. Une sauvegarde datée, une seule étape d’annulation (↶ remet le gamelist ; les `.m3u` restent sur le disque), rechargement Batocera ; si le gamelist a changé depuis l’analyse, elle est refaite
+- **Non écrits, expliqués** dans *À vérifier* : un seul disque trouvé, un disque manquant (Disc 1 et Disc 3), deux fichiers pour le même disque, des disques en plusieurs formats sans jeu complet dans un seul (`.chd` et `.cue`), des disques dans des dossiers différents, un autre `.m3u` qui liste déjà une partie des disques. Si un seul format a tous les disques, il est choisi et les autres fichiers sont signalés
+- **Fichier existant** : un `.m3u` identique est « déjà en place » (seul le gamelist est complété si besoin) ; avec un autre contenu, il n’est remplacé qu’en cochant *Remplacer ce fichier*
+- Les ROMs ne sont jamais déplacées, renommées ni supprimées
+
+Limites : les disques rangés chacun dans son propre dossier ne sont pas regroupés (RetroBat ne pourrait pas les masquer) ; avec ES-DE, les médias sont des fichiers nommés d’après la ROM, l’entrée `.m3u` reprend les infos mais pas les médias.
 
 ## Réglages (roue dentée)
 

@@ -2235,3 +2235,34 @@ th[aria-sort="ascending"] .ov-sort, th[aria-sort="descending"] .ov-sort { color:
 .ov-disk-size { white-space: nowrap; }
 .ov-disk { margin-left: 2px; }
 .disk-settings-grid .rc-option { margin: 0; }
+
+/* --- Create the .m3u playlists ------------------------------------------------ */
+.m3u-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--s3); }
+.m3u-groups { display: grid; gap: var(--s2); }
+.m3u-group { padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+.m3u-group.is-done { opacity: 0.75; }
+.m3u-group.is-problem { border-color: var(--warn); }
+.m3u-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.m3u-group-head .rc-path { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m3u-file { font-weight: 600; overflow-wrap: anywhere; }
+.m3u-ok { display: inline-flex; width: 16px; color: var(--ok); }
+.m3u-warn { display: inline-flex; width: 16px; color: var(--warn); }
+.m3u-ok .icon, .m3u-warn .icon { width: 16px; height: 16px; }
+.m3u-discs { margin: var(--s2) 0 0 28px; padding: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.m3u-discs li { margin: 2px 0; }
+.m3u-discs code { color: var(--text); overflow-wrap: anywhere; }
+.m3u-discs .ov-chip { margin: 0 0 0 4px; }
+.m3u-effects { list-style: none; margin: var(--s2) 0 0 28px; padding: 0; display: grid; gap: 2px; font-size: var(--fs-sm); color: var(--text-2); }
+.m3u-effects li { display: flex; align-items: flex-start; gap: 6px; }
+.m3u-effects .icon { flex: none; width: 14px; height: 14px; margin-top: 3px; }
+.m3u-existing { margin: var(--s2) 0 0 28px; font-size: var(--fs-sm); color: var(--text-2); }
+.m3u-existing pre, .m3u-confirm pre { margin: 4px 0; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--bg); color: var(--text); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.m3u-existing .rc-option { margin: var(--s2) 0 0; }
+#m3u-hide-row { margin: 0; }
+.m3u-group.is-problem .rc-desc { margin: var(--s2) 0 0 28px; }
+.m3u-confirm { display: grid; gap: var(--s3); max-height: 46vh; overflow: auto; padding-bottom: var(--s2); margin-bottom: var(--s2); border-bottom: 1px solid var(--line); }
+.m3u-confirm-group p { margin: 0; }
+.m3u-confirm-group ul { margin: 4px 0 0; padding-left: 18px; font-size: var(--fs-sm); color: var(--text-2); }
+@media (max-width: 900px) {
+  .m3u-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
