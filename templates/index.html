@@ -101,6 +101,9 @@
           <button type="button" class="menu-item" role="menuitem" id="btn-disk">
             {{ icon("arrows-minimize") }}<span class="menu-item-text"><span class="menu-item-title" data-i18n="disk.title">Nettoyage de l'espace disque</span><span class="menu-item-sub" data-i18n="disk.action_sub">Taille des médias, images trop lourdes à alléger, médias inutilisés</span></span>
           </button>
+          <button type="button" class="menu-item" role="menuitem" id="btn-m3u">
+            {{ icon("disc") }}<span class="menu-item-text"><span class="menu-item-title" data-i18n="m3u.title">Créer les .m3u</span><span class="menu-item-sub" data-i18n="m3u.action_sub">Jeux multi-disques du système (ou des jeux cochés) : une playlist par jeu</span></span>
+          </button>
           <button type="button" class="menu-item" role="menuitem" id="btn-rom-check">
             {{ icon("list-details") }}<span class="menu-item-text"><span class="menu-item-title" data-i18n="romcheck.title">Vérifier les ROMs</span><span class="menu-item-sub" data-i18n="romcheck.action_sub">Compare le gamelist aux fichiers du dossier</span></span>
           </button>
@@ -170,6 +173,7 @@
         <span class="list-selection-count" id="list-selection-count"></span>
         <button type="button" class="btn btn-sm btn-accent" id="btn-batch-selection">{{ icon("cloud-download") }}<span data-i18n="batch.scrape_selection">Scraper…</span></button>
         <button type="button" class="btn btn-sm btn-ghost btn-icon" id="btn-bulk-selection" data-i18n-title="bulk.edit_selection" title="Modifier en masse les jeux cochés…" data-i18n-aria="bulk.edit_selection" aria-label="Modifier en masse les jeux cochés…">{{ icon("pencil") }}</button>
+        <button type="button" class="btn btn-sm btn-ghost btn-icon" id="btn-m3u-selection" data-i18n-title="m3u.selection" title="Créer les .m3u des jeux cochés…" data-i18n-aria="m3u.selection" aria-label="Créer les .m3u des jeux cochés…">{{ icon("disc") }}</button>
         <button type="button" class="btn btn-sm btn-ghost btn-icon" id="btn-selection-copy" data-i18n-title="sidebar.copy_paths" title="Copier les chemins des ROMs cochées" data-i18n-aria="sidebar.copy_paths" aria-label="Copier les chemins des ROMs cochées">{{ icon("copy") }}</button>
         <button type="button" class="btn btn-sm btn-ghost btn-icon" id="btn-selection-clear" data-i18n-title="batch.selection_clear" title="Tout désélectionner (Échap)" data-i18n-aria="batch.selection_clear" aria-label="Tout désélectionner">{{ icon("x") }}</button>
       </div>
@@ -475,6 +479,25 @@
         <span class="bulk-note health-footnote" id="disk-footnote">{{ icon("shield-check") }}<span data-i18n="disk.footnote">Les originaux restent en quarantaine : rien n'est perdu tant que tu ne les supprimes pas.</span></span>
         <button type="button" class="btn" id="disk-rescan">{{ icon("refresh") }}<span data-i18n="health.rescan">Analyser à nouveau</span></button>
         <button type="button" class="btn" id="disk-cancel" data-i18n="tools.close">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="m3u-modal" role="dialog" aria-modal="true" aria-labelledby="m3u-title">
+    <div class="modal check-modal health-modal m3u-modal">
+      <div class="tools-header">
+        <h3 class="modal-title" id="m3u-title">{{ icon("disc") }}<span data-i18n="m3u.title">Créer les .m3u</span></h3>
+        <button type="button" class="btn btn-icon" id="m3u-close" title="Fermer" data-i18n-title="tools.close">{{ icon("x") }}</button>
+      </div>
+      <p class="tools-intro check-intro" id="m3u-intro"></p>
+      <div class="stat-cards m3u-stats" id="m3u-stats"></div>
+      <div class="check-body" id="m3u-body"></div>
+      <div class="tools-footer">
+        <label class="rc-option" id="m3u-hide-row"><input type="checkbox" id="m3u-hide" checked /><span data-i18n="m3u.hide_option">Masquer les disques dans le gamelist</span></label>
+        <span class="bulk-note health-footnote">{{ icon("shield-check") }}<span data-i18n="m3u.footnote">Les ROMs ne sont jamais déplacées ni renommées ; le gamelist est sauvegardé et annulable.</span></span>
+        <button type="button" class="btn" id="m3u-rescan">{{ icon("refresh") }}<span data-i18n="health.rescan">Analyser à nouveau</span></button>
+        <button type="button" class="btn" id="m3u-cancel" data-i18n="tools.close">Fermer</button>
+        <button type="button" class="btn btn-accent" id="m3u-apply" disabled>{{ icon("check") }}<span id="m3u-apply-label">Créer les .m3u</span></button>
       </div>
     </div>
   </div>
